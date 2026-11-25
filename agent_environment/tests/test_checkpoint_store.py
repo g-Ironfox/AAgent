@@ -1,4 +1,6 @@
+import copy
 import unittest
+from unittest.mock import patch
 
 from pymongo.errors import DuplicateKeyError, ServerSelectionTimeoutError
 
@@ -254,6 +256,104 @@ class CheckpointStoreTest(unittest.TestCase):
             self.store.get_checkpoint_file(checkpoint["seq"], file["file_id"])["content"], "base"
         )
 
+    def test_tree_keeps_same_source_workspaces_separate_and_tracks_current_head(self):
+        base = self.store.create_checkpoint("base")
+        self.store.create_checkpoint_file(base["seq"], "main.flow", "v1")
+        first = self.store.create_workspace(
+            base["seq"], process_id="p1", workflow_name="main.flow"
+        )
+        second = self.store.create_workspace(
+            base["seq"], process_id="p2", workflow_name="main.flow"
+        )
+        first_id = first["workspace_id"]
+        self.workspaces.documents[0]["_workspace_token"] = "must-not-leak"
+        manual = self.store.create_workspace_checkpoint(first_id, "manual")
+        tree = self.store.checkpoint_tree()
+        self.assertEqual([item["seq"] for item in tree["items"]], [base["seq"], manual["seq"]])
+        workspaces = {item["workspace_id"]: item for item in tree["workspaces"]}
+        self.assertEqual(set(workspaces), {first_id, second["workspace_id"]})
+        self.assertEqual(workspaces[first_id]["head_seq"], manual["seq"])
+        self.assertEqual(workspaces[second["workspace_id"]]["head_seq"], base["seq"])
+        self.assertEqual(workspaces[first_id], {
+            "workspace_id": first_id, "checkpoint_seq": base["seq"],
+            "head_seq": manual["seq"], "process_id": "p1", "workflow_name": "main.flow",
+            "status": "running", "created_at": first["created_at"], "file_count": 1,
+            "read_only": True, "protected": True,
+        })
+        for seq in (base["seq"], 0):
+            self.store.restore_workspace_checkpoint(first_id, seq)
+            item = next(item for item in self.store.checkpoint_tree()["workspaces"]
+                        if item["workspace_id"] == first_id)
+            self.assertEqual(item["head_seq"], seq)
+            self.assertEqual(item["checkpoint_seq"], base["seq"])
+
+    def test_inspect_returns_metadata_and_changes_against_current_head_without_writes(self):
+        base = self.store.create_checkpoint("base")
+        changed = self.store.create_checkpoint_file(base["seq"], "changed.txt", "before\n")
+        deleted = self.store.create_checkpoint_file(base["seq"], "deleted.txt", "gone\n")
+        self.store.create_checkpoint_file(base["seq"], "unchanged.txt", "same\n")
+        workspace = self.store.create_workspace(base["seq"], process_id="p", workflow_name="main.flow")
+        workspace_id = workspace["workspace_id"]
+        changed_file = self.store.get_workspace_file(workspace_id, changed["file_id"])
+        self.store.update_workspace_file(
+            workspace_id, changed["file_id"], "renamed.txt", "after\n", changed_file["revision"]
+        )
+        deleted_file = self.store.get_workspace_file(workspace_id, deleted["file_id"])
+        self.store.delete_workspace_file(workspace_id, deleted["file_id"], deleted_file["revision"])
+        added = self.store.create_workspace_file(workspace_id, "added.txt", "new\n")
+        before = copy.deepcopy((self.checkpoints.documents, self.workspaces.documents, self.files.documents))
+        result = self.store.inspect_workspace(workspace_id)
+        self.assertEqual(result["parent_seq"], base["seq"])
+        self.assertTrue(result["workspace"]["read_only"])
+        self.assertTrue(result["workspace"]["protected"])
+        self.assertEqual(result["workspace"]["file_count"], 3)
+        self.assertEqual({item["name"] for item in result["items"]},
+                         {"renamed.txt", "added.txt", "unchanged.txt"})
+        self.assertTrue(all("content" not in item for item in result["items"]))
+        changes = {item["file_id"]: item for item in result["changes"]}
+        self.assertEqual({key: value["status"] for key, value in changes.items()}, {
+            changed["file_id"]: "modified", deleted["file_id"]: "deleted", added["file_id"]: "added",
+        })
+        self.assertEqual(changes[changed["file_id"]]["before_content"], "before\n")
+        self.assertEqual(changes[changed["file_id"]]["after_content"], "after\n")
+        self.assertIn("-before\n+after\n", changes[changed["file_id"]]["diff"])
+        self.assertEqual(before, (self.checkpoints.documents, self.workspaces.documents, self.files.documents))
+
+        manual = self.store.create_workspace_checkpoint(workspace_id, "manual")
+        result = self.store.inspect_workspace(workspace_id)
+        self.assertEqual(result["parent_seq"], manual["seq"])
+        self.assertEqual(result["changes"], [])
+        self.store.restore_workspace_checkpoint(workspace_id, base["seq"])
+        result = self.store.inspect_workspace(workspace_id)
+        self.assertEqual(result["parent_seq"], base["seq"])
+        self.assertEqual(result["changes"], [])
+        self.store.restore_workspace_checkpoint(workspace_id, 0)
+        self.store.create_workspace_file(workspace_id, "from-empty.txt", "new root\n")
+        result = self.store.inspect_workspace(workspace_id)
+        self.assertIsNone(result["parent_seq"])
+        self.assertEqual(result["workspace"]["head_seq"], 0)
+        self.assertEqual(result["workspace"]["checkpoint_seq"], base["seq"])
+        self.assertEqual([change["status"] for change in result["changes"]], ["added"])
+
+    def test_admin_reads_keep_checkpoint_and_workspace_reads_in_same_lock(self):
+        base = self.store.create_checkpoint("base")
+        workspace = self.store.create_workspace(base["seq"], process_id="p", workflow_name="main.flow")
+        # Each database read must happen before the outer read operation releases
+        # the lock, so finalize cannot replace a workspace between these reads.
+        real_lock = self.store._lock
+        with patch.object(self.store, "_lock", wraps=real_lock) as lock:
+            lock.__enter__.side_effect = real_lock.__enter__
+            lock.__exit__.side_effect = real_lock.__exit__
+            def locked_read(operation):
+                self.assertTrue(real_lock._is_owned())
+                self.assertEqual(lock.__exit__.call_count, 0)
+                return operation()
+            with patch.object(self.store, "_read", side_effect=locked_read):
+                self.store.checkpoint_tree()
+            lock.reset_mock()
+            with patch.object(self.store, "_read", side_effect=locked_read):
+                self.store.inspect_workspace(workspace["workspace_id"])
+
     def test_workspace_file_name_must_be_unique_inside_workspace(self):
         checkpoint = self.store.create_checkpoint("base")
         self.store.create_checkpoint_file(checkpoint["seq"], "main.flow", "{}")
@@ -330,8 +430,12 @@ class CheckpointStoreTest(unittest.TestCase):
         with self.assertRaises(WorkspaceMissingError):
             self.store.get_workspace(workspace_id)
         self.assertEqual(self.store.list_workspaces(), [])
-        self.assertEqual([item["seq"] for item in self.store.checkpoint_tree()["items"]],
-                         [base["seq"], checkpoint["seq"]])
+        tree = self.store.checkpoint_tree()
+        self.assertEqual([item["seq"] for item in tree["items"]], [base["seq"], checkpoint["seq"]])
+        self.assertEqual(tree["workspaces"], [])
+        self.assertEqual(tree["items"][-1]["source_workspace_id"], workspace_id)
+        with self.assertRaises(WorkspaceMissingError):
+            self.store.inspect_workspace(workspace_id)
         self.assertIsNone(self.store.finalize_workspace(workspace_id, status="completed"))
 
     def test_editing_source_checkpoint_does_not_change_running_workspace(self):

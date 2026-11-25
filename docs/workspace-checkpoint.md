@@ -33,6 +33,16 @@ checkpoint 仍保持为一棵树：每个 checkpoint 记录 `parent_seq`；从 c
 
 进程运行期间手动创建 checkpoint、恢复 checkpoint 只影响该 workspace 的 head 和文件，不影响其他 workspace。
 
+## 树上的运行空间
+
+检查点树同时显示持久 checkpoint 和临时 workspace，二者不是同一种节点：
+
+- checkpoint 保持原有编辑、fork 语义；运行中的 workspace 用虚线边框和连线标记，并显示“受保护”。
+- workspace 挂在它的当前 `head_seq` 下，详情保留最初的 `checkpoint_seq`、root 进程 ID、实际进程状态、文件清单，以及相对当前 head 的只读差异。进程手动保存或恢复 checkpoint 时，临时节点随 head 移动；恢复到 0 后作为独立临时节点显示。
+- 管理端不能编辑、fork 或删除 workspace。所属进程仍按现有权限读写自己的 workspace；只读保护不影响进程运行、保存和恢复。
+- 树每 5 秒刷新；切到后台时暂停。root 结束并完成封存后，workspace 节点消失，对应的最终 checkpoint 接替显示。
+- 树接口的 `items` 仍只包含 checkpoint，临时节点通过单独的 `workspaces` 数组返回，避免混入编辑器和启动镜像列表。
+
 ## 存储
 
 - `checkpoints`：`{_id: seq, seq, name, parent_seq, files[], created_at, updated_at, source_workspace_id, source_process_id, auto, file_revision}`
@@ -52,7 +62,8 @@ checkpoint 仍保持为一棵树：每个 checkpoint 记录 `parent_seq`；从 c
 - `GET|POST /api/checkpoints/{seq}/files`
 - `GET|PUT|DELETE /api/checkpoints/{seq}/files/{file_id}`、`PATCH .../pin`
 - `GET /api/workspaces`：当前运行中的临时 workspace
-- `DELETE /api/workspaces/{workspace_id}`：丢弃临时 workspace（不生成 checkpoint）
+- `GET /api/workspaces/{workspace_id}/inspect`：只读元数据、文件清单及当前差异；携带进程身份头的调用返回 403，不能用于绕过文件 ACL
+- `DELETE /api/workspaces/{workspace_id}`：运行空间受保护，返回 403；仅保留内部失败清理与正常封存销毁
 
 进程身份（`X-AAgent-Process-ID`）：
 

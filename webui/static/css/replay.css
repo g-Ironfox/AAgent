@@ -64,6 +64,25 @@
 .diff-empty { margin:20px 0; color:var(--muted); font-size:12px; text-align:center; }
 .page-status { min-height:16px; margin:5px 0 0; color:var(--muted); font-size:10px; }
 .page-status.error { color:var(--red); }
+.tree-toolbar { flex-wrap:wrap; }
+.tree-legend { flex:1; display:flex; align-items:center; gap:10px; color:var(--muted); font-size:9px; }
+.tree-legend span { white-space:nowrap; }
+.tree-legend span::before { content:''; display:inline-block; width:8px; height:8px; margin-right:4px; border:1px solid #c78c44; background:#f8d3a5; vertical-align:middle; }
+.tree-legend .workspace-key::before { border:1px dashed #357988; background:#e4f3f5; }
+.tree-edges .workspace-edge { stroke:#357988; stroke-dasharray:5 4; }
+.graph-node.is-workspace { gap:4px; border:2px dashed #357988; background:#e4f3f5; }
+.graph-node.is-workspace:hover { border-color:#225763; background:#d6edf1; }
+.workspace-badge { padding:1px 4px; color:#225763; background:#c6e4e9; font-weight:700; white-space:nowrap; }
+.workspace-status { overflow:hidden; color:#225763; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-status::before { content:''; display:inline-block; width:5px; height:5px; margin-right:5px; border-radius:50%; background:#357988; vertical-align:middle; }
+.workspace-info { max-width:1200px; box-sizing:border-box; margin:0 auto 16px; padding:12px; border:1px solid #b4d9df; background:#f3fafb; }
+.workspace-protection { margin:0 0 12px; color:#225763; font-size:12px; }
+.workspace-info dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 12px; margin:0 0 12px; font:11px/1.6 Consolas,"Microsoft YaHei",monospace; }
+.workspace-info dt { color:var(--muted); }
+.workspace-info dd { margin:0; overflow-wrap:anywhere; }
+.workspace-info details { font-size:11px; }
+.workspace-info summary { cursor:pointer; color:#225763; }
+.workspace-info ul { padding-left:18px; }
 @media(max-width:700px) {
   .replay-main { width:100%; padding:0; }
   .replay-state { min-width:0; padding-left:8px; }

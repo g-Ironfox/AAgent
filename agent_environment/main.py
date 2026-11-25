@@ -195,7 +195,6 @@ app.include_router(create_processes_router(redis_client, checkpoint_store))
 app.include_router(create_workflow_logs_router(workflow_logs))
 app.include_router(create_process_logs_router(process_logs))
 app.include_router(create_scheduler_router(process_logs, redis_client))
-app.include_router(create_checkpoint_admin_router(checkpoint_store))
 
 
 def lookup_process(process_id: str):
@@ -203,6 +202,7 @@ def lookup_process(process_id: str):
     return None if raw is None else json.loads(raw)
 
 
+app.include_router(create_checkpoint_admin_router(checkpoint_store, lookup_process))
 app.include_router(create_workspace_router(checkpoint_store, lookup_process))
 
 

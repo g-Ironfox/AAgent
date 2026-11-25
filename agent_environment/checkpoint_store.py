@@ -188,7 +188,11 @@ class CheckpointStore:
                     ).sort("seq", ASCENDING))
                 )
             ]
-            return {"items": items}
+            workspaces = [
+                self._workspace_meta(workspace)
+                for workspace in self.list_workspaces()
+            ]
+            return {"items": items, "workspaces": workspaces}
 
     def get_checkpoint(self, seq: int) -> dict[str, Any]:
         with self._lock:
@@ -449,6 +453,31 @@ class CheckpointStore:
                 workspace.pop("_id", None)
                 result.append(workspace)
             return result
+
+    def inspect_workspace(self, workspace_id: str) -> dict[str, Any]:
+        """Read one consistent administrator view without changing the workspace."""
+        with self._lock:
+            workspace = self._require_workspace(workspace_id)
+            parent_seq = workspace.get("head_seq") or None
+            files = self._workspace_files_raw(workspace_id)
+            items = []
+            for file in files:
+                item = self._copy(file)
+                item.pop("content", None)
+                items.append(item)
+            return {
+                "workspace": self._workspace_meta(workspace),
+                "items": sorted(
+                    items,
+                    key=lambda item: (item["updated_at"], item["file_id"]),
+                    reverse=True,
+                ),
+                "parent_seq": parent_seq,
+                "changes": self._display_changes(
+                    self._state(parent_seq),
+                    {file["file_id"]: file for file in files},
+                ),
+            }
 
     def delete_workspace(self, workspace_id: str) -> None:
         with self._lock:
@@ -825,6 +854,18 @@ class CheckpointStore:
         return {
             key: value for key, value in document.items()
             if key not in ("_id", "workspace_id")
+        }
+
+    @staticmethod
+    def _workspace_meta(document: dict[str, Any]) -> dict[str, Any]:
+        fields = (
+            "workspace_id", "checkpoint_seq", "head_seq", "process_id",
+            "workflow_name", "status", "created_at", "file_count",
+        )
+        return {
+            **{key: document.get(key) for key in fields},
+            "read_only": True,
+            "protected": True,
         }
 
     @staticmethod

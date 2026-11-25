@@ -232,6 +232,121 @@ class WorkspaceApiTest(unittest.TestCase):
         self.assertEqual(delete(created["seq"]).status_code, 409)
         self.assertTrue(delete(fork["seq"])["deleted"])
 
+    def test_admin_tree_separates_workspaces_and_only_enriches_process_status(self):
+        second = self.store.create_workspace(
+            self.checkpoint["seq"], process_id="root-2", workflow_name="other.flow"
+        )
+        def lookup(process_id):
+            if process_id == "root-1":
+                return {**self.process, "status": "paused"}
+            return None
+        router = create_checkpoint_admin_router(self.store, lookup)
+        tree = endpoint(router, "/api/checkpoints/tree", "GET")()
+        self.assertEqual([item["seq"] for item in tree["items"]], [self.checkpoint["seq"]])
+        workspaces = {item["workspace_id"]: item for item in tree["workspaces"]}
+        first = workspaces[self.workspace["workspace_id"]]
+        self.assertEqual(first["process_status"], "paused")
+        self.assertEqual(first["status"], "running")
+        self.assertTrue(first["read_only"])
+        self.assertTrue(first["protected"])
+        self.assertNotIn("_workspace_token", first)
+        self.assertNotIn("permissions", first)
+        self.assertNotIn("process_status", workspaces[second["workspace_id"]])
+        plain = endpoint(create_checkpoint_admin_router(self.store), "/api/checkpoints/tree", "GET")()
+        self.assertEqual(len(plain["workspaces"]), 2)
+        self.assertTrue(all("process_status" not in item for item in plain["workspaces"]))
+
+        def offline(_):
+            raise RuntimeError("process lookup offline")
+        with self.assertLogs("files", level="ERROR"):
+            degraded = endpoint(create_checkpoint_admin_router(self.store, offline), "/api/checkpoints/tree", "GET")()
+        self.assertEqual(degraded, plain)
+
+    def test_admin_inspect_includes_metadata_and_diff_and_denies_any_identity(self):
+        workspace_id = self.workspace["workspace_id"]
+        self.store.create_workspace_file(
+            workspace_id, "hidden.txt", "secret\n",
+            {"runtime": {"read": 0, "write": 0}, "required": {"read": 5, "write": 5}},
+        )
+        inspect = endpoint(self.router, "/api/workspaces/{workspace_id}/inspect", "GET")
+        before = self.store.get_workspace(workspace_id)
+        result = inspect(workspace_id, None)
+        self.assertEqual(result["workspace"]["process_status"], "running")
+        self.assertNotIn("_workspace_token", result["workspace"])
+        self.assertEqual({item["name"] for item in result["items"]}, {"main.flow", "hidden.txt"})
+        self.assertTrue(all("content" not in item for item in result["items"]))
+        self.assertEqual(result["parent_seq"], self.checkpoint["seq"])
+        self.assertEqual(result["changes"][0]["after_content"], "secret\n")
+        self.assertEqual(self.store.get_workspace(workspace_id), before)
+        self.assertEqual(len(self.store.list_checkpoints()), 1)
+        for identity in (self.identity(), self.identity("child-1"), "root-1:forged", ""):
+            with self.subTest(identity=identity):
+                self.assertEqual(inspect(workspace_id, identity).status_code, 403)
+        self.assertEqual(inspect("missing", None).status_code, 404)
+
+        plain_inspect = endpoint(create_workspace_router(self.store), "/api/workspaces/{workspace_id}/inspect", "GET")
+        self.assertNotIn("process_status", plain_inspect(workspace_id, None)["workspace"])
+        def offline(_):
+            raise RuntimeError("process lookup offline")
+        failed_inspect = endpoint(create_workspace_router(self.store, offline), "/api/workspaces/{workspace_id}/inspect", "GET")
+        with self.assertLogs("files", level="ERROR"):
+            degraded = failed_inspect(workspace_id, None)
+        self.assertEqual(degraded, plain_inspect(workspace_id, None))
+
+    def test_admin_inspect_http_accepts_no_header_and_rejects_present_identity(self):
+        import asyncio
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(self.router)
+        path = f"/api/workspaces/{self.workspace['workspace_id']}/inspect"
+
+        async def request(headers):
+            messages = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                messages.append(message)
+
+            await app({
+                "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+                "method": "GET", "scheme": "http", "path": path,
+                "raw_path": path.encode(), "root_path": "", "query_string": b"",
+                "headers": headers, "server": ("testserver", 80), "client": ("testclient", 1),
+            }, receive, send)
+            status = next(message["status"] for message in messages if message["type"] == "http.response.start")
+            body = b"".join(message.get("body", b"") for message in messages if message["type"] == "http.response.body")
+            return status, json.loads(body)
+
+        status, result = asyncio.run(request([]))
+        self.assertEqual(status, 200)
+        self.assertTrue(result["workspace"]["protected"])
+        self.assertTrue(all("content" not in item for item in result["items"]))
+        for identity in (b"", b"root-1:secret", b"root-1:forged"):
+            with self.subTest(identity=identity):
+                status, _ = asyncio.run(request([(b"x-aagent-process-id", identity)]))
+                self.assertEqual(status, 403)
+
+    def test_admin_cannot_discard_protected_workspace_and_runtime_can_still_write(self):
+        workspace_id = self.workspace["workspace_id"]
+        discard = endpoint(self.router, "/api/workspaces/{workspace_id}", "DELETE")
+        rejected = discard(workspace_id)
+        self.assertEqual(rejected.status_code, 403)
+        self.assertIn("protected", json.loads(rejected.body)["error"])
+        self.assertEqual(discard("missing").status_code, 404)
+        current = self.store.get_workspace_file(workspace_id, self.file["file_id"])
+        update = endpoint(self.router, "/api/workspaces/{workspace_id}/files/{file_id}", "PUT")
+        for identity in (self.identity(), self.identity("child-1")):
+            current = update(
+                FileRequest(name="main.flow", content="updated", revision=current["revision"]),
+                workspace_id, self.file["file_id"], identity,
+            )
+            self.assertEqual(current["content"], "updated")
+        inspect = endpoint(self.router, "/api/workspaces/{workspace_id}/inspect", "GET")
+        self.assertEqual(inspect(workspace_id, None)["changes"][0]["after_content"], "updated")
+
     def test_process_creation_creates_workspace_and_queues_event(self):
         redis = FakeRedis()
         router = create_processes_router(redis, self.store)

@@ -1,6 +1,6 @@
 import hmac
 import logging
-from typing import Any, Callable
+from typing import Annotated, Any, Callable
 
 from fastapi import APIRouter, Header, Path, Query
 from fastapi.responses import JSONResponse
@@ -116,7 +116,24 @@ def permissions_from_payload(payload: FileRequest | None) -> dict[str, Any] | No
     return normalize_permissions(payload.permissions.model_dump())
 
 
-def create_checkpoint_admin_router(store: CheckpointStore) -> APIRouter:
+def enrich_workspace_status(
+    workspace: dict[str, Any],
+    process_lookup: Callable[[str], dict[str, Any] | None] | None,
+) -> dict[str, Any]:
+    if process_lookup is not None:
+        try:
+            process = process_lookup(workspace["process_id"])
+            if isinstance(process, dict) and isinstance(process.get("status"), str):
+                workspace["process_status"] = process["status"]
+        except Exception:
+            logger.exception("failed to look up workspace process status")
+    return workspace
+
+
+def create_checkpoint_admin_router(
+    store: CheckpointStore,
+    process_lookup: Callable[[str], dict[str, Any] | None] | None = None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/checkpoints")
 
     @router.get("")
@@ -135,7 +152,10 @@ def create_checkpoint_admin_router(store: CheckpointStore) -> APIRouter:
 
     @router.get("/tree")
     def checkpoint_tree():
-        return store.checkpoint_tree()
+        tree = store.checkpoint_tree()
+        for workspace in tree["workspaces"]:
+            enrich_workspace_status(workspace, process_lookup)
+        return tree
 
     @router.post("", status_code=201)
     def create_checkpoint(payload: CheckpointRequest):
@@ -306,13 +326,28 @@ def create_workspace_router(
     def list_workspaces():
         return {"items": store.list_workspaces()}
 
+    @router.get("/{workspace_id}/inspect")
+    def inspect_workspace(
+        workspace_id: str,
+        process_id: Annotated[str | None, Header(alias="X-AAgent-Process-ID")] = None,
+    ):
+        # A runtime identity must keep using the per-file ACL protected API.
+        if process_id is not None:
+            return JSONResponse(status_code=403, content={"error": "workspace inspection is administrator only"})
+        try:
+            result = store.inspect_workspace(workspace_id)
+        except Exception as error:
+            return checkpoint_error(error)
+        enrich_workspace_status(result["workspace"], process_lookup)
+        return result
+
     @router.delete("/{workspace_id}")
     def discard_workspace(workspace_id: str):
         try:
-            store.delete_workspace(workspace_id)
-            return {"discarded": True, "workspace_id": workspace_id}
+            store.get_workspace(workspace_id)
         except Exception as error:
             return checkpoint_error(error)
+        return JSONResponse(status_code=403, content={"error": "workspace is protected and cannot be discarded"})
 
     # -- runtime finalization ------------------------------------------------
     @router.post("/{workspace_id}/finalize")
