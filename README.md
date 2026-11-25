@@ -1,208 +1,428 @@
 # AAgent
-用OS的思路做Workflow调度。内核隔离!
 
+**Workflow RSI infra** · 用 Workflow 快速验证 RSI 设计
 
-高可塑性且具备工业级弹性优化(对mcp进行了魔改)的智能体"平台",希望通过这个框架对多个技术进行探索,比如(功能分化的)multiagents支持不同于以往的一问一答交互模式而是由事件驱动架构启发的长程(reAct)与瞬时任务合理调度的零等待自由交互,以及workflow的可塑性支持Agent自演进的探索,未来我也期待从数学的角度探索mcts的规划、上下文压缩、马尔科夫链决策等与llm的结合。  
+AAgent 是面向 Workflow 级递归自我改进（RSI，Recursive Self-Improvement）的实验基础设施。它以 Workflow 及其文件为改进对象：提示词、控制流、经验和策略都可以直接修改，不需要训练模型。候选生成、校验、评估、接受与回退都由 Workflow 表达，和任务流程共用同一套执行、版本化与权限机制。
 
-目前思路(暂时):Agent中的部分操作是模式化可以通过规则(workflow)及其执行器来实现的,而不需要占用宝贵的llm throughput。进一步的,我把Agent建模为大部分的规则操作加上少部分的关键判断。
+AAgent 把 RSI 实验建立在明确的基础设施语义上：内核、调度、checkpoint 和 ACL ；候选改动的执行、版本、权限和回退都有可组合的原语，因此实验可以稳定地反复运行和比较。
 
-## 产品介绍
+> Workflow 是可 diff、可校验、可回滚的 Agent 程序。
 
-以 **进程调度与 Workflow 画布**为中心的个人 Agent 平台。用户通过 WebUI 创建工作流进程；Agent 调度器从 Redis 就绪列表读取可运行进程，并逐节点执行。Workflow 通过分布式 Tool Server 调用本地或远程工具。
+![Workflow 编辑器](docs/images/workflow-editor-overview.png)
 
-每个工作流进程创建时都会分配独立的终端进程。终端消息历史按终端 ID 保存在 MongoDB，供 WebUI 展示；内核在各终端进程的 Redis 状态中独立缓冲未消费输入。进程记录和就绪/阻塞状态也保存在 Redis。
+*画布即契约：节点、端口和连线都是显式声明；函数是真实的子图边界。*
 
-checkpoint 与 workspace 文件支持独立的运行权限和访问权限；Workflow 进程从所执行的文件取得读写等级，新建文件继承创建进程的等级。配置与继承规则见 [进程与文件权限](docs/process-permissions.md)。
+项目还在快速演进，遇到设计与实现不一致时以源码为准；协议和权限语义以 `docs/` 下的现行文档为准。
 
-固定的引导、任务主流程和经验迭代器示例，以及权限初始化安装脚本，见 [固定工作流与经验迭代](docs/examples/restricted-agent/README.md)。
+## 设计原则
 
-设计上强调:
+- **策略即 Workflow**：iterator、评估器、回退控制器都是 Workflow。换一种 RSI 设计，只需换 Workflow、文件布局和 ACL，内核保持不变。
+- **执行与决策分离**：内核专注可靠执行；提议由 Workflow 决定，合法性由校验器决定，效果由任务结果检验。
+- **状态所有权单一**：进程表、就绪队列和终端输入缓冲区只有 `agent_runtime` 写；页面与调度可视化只读公开投影。
+- **权限写进文件**：读写等级和 checkpoint 能力是文件元数据，随文件走、随 checkpoint 走，不依赖调用方自觉。
+- **失败可回退**：平台提供 checkpoint、restore 和文件版本恢复；回退到哪一层、恢复哪些组件，由实验设计决定。
 
-- **可扩展** — 进程输入、Workflow 节点与 Tool Provider 分别沿调度、编排和能力三个方向扩展。
-- **弹性** — Agent、Tool Server、Provider、WebUI 都是独立进程与容器,可以单独重启或替换实现。
-- **灵活编排** — Workflow 不是固定的线性流水线:路由、循环、可变 Context、工具调用和子进程 Workflow 文件可以组合成复杂控制流,包括 ReAct 风格的“思考 → 行动 → 观察 → 再思考”。
-- **可自定义** — 业务能力由画布编排,节点、端口和状态都显式可见;多数流程变化不需要修改执行器代码。
-- **易于调试** — WebUI 可按进程查看终端消息和工作流运行日志。
+## 快速验证 RSI 设计
 
-> 项目仍在过渡期,架构持续调整中。设计与实现冲突时以源码为准;`docs/废弃旧文档/` 里的方案已不代表当前行为。
+RSI 实验通常需要回答几个问题：候选从哪来、怎么校验、谁来接受、如何评估、失败怎么回退。AAgent 为每个问题提供可组合的原语：
 
-## 界面一览
-
-### Workflow 编辑器
-
-画布即契约:节点端口是强类型的,类型不匹配的连接在编辑器里就画不出来。左边是 LLM 节点拼出的最小流程,右边是带 Context、Remote Sync Tool 和 foreach 的复杂编排。
-
-| 基础流程 | Context + 远程工具 + 循环 |
+| 设计角色 | 平台原语 |
 | --- | --- |
-| ![基础流程](docs/images/workflow-editor-basic.png) | ![复杂编排](docs/images/workflow-editor-context.png) |
+| 候选生成 | 任意 Workflow：LLM、规则、工具、子进程、终端 |
+| 候选校验 | Workflow 校验与编译（进程创建时）；自定义校验 Workflow / 工具 |
+| 接受与提交 | 文件 ACL、`workspace.update_file`、revision CAS |
+| 评估 | 任务结果、节点轨迹、日志、checkpoint 差异（用于归因） |
+| 回退 | `workspace.create_checkpoint` / `restore_checkpoint`、`workspace.get_file_recovery_plan` |
 
-### 为什么是 Workflow
+这些原语可以自由组合：合并评估与接受、跳过回退，或并行评估多个候选。
 
-这里的 Workflow 不只是把几个 API 串起来,而是 Agent 的控制流语言。Router 可以按运行结果选择路径,foreach 可以展开任务,Context 可以跨节点积累状态,控制流可以成环,子进程 Workflow 文件可以把一段能力封装后再次组合。节点之间的连接同时表达执行顺序和数据依赖,因此复杂行为仍然可以被追踪、替换和复用。
+迭代器本身是一个普通 Workflow：读取轨迹、调用模型、生成候选，并通过固定或动态的文件节点写回。换一种 RSI 设计，只需要换一个 Workflow，例如：
 
-这些能力可以组合出不少巧妙的模式:
+- 换候选生成器：从“让 LLM 重写整个流程”换成“只改一个提示词或参数”；
+- 换评估方式：从任务成功率换成人工审批、轨迹规则或另一个 Workflow；
+- 换回退粒度：从整 workspace 恢复换成单文件版本恢复，或按组件选择；
+- 换迭代节奏：每个 episode、每 N 个任务，或由外部事件触发。
 
-- **ReAct** — 在 Workflow 内使用 while_pop、Context、LLM 和工具节点执行多轮推理，停止条件由业务结果和显式控制流决定。
-- **动态计划** — 根据中间结果选择、跳过或重复步骤,而不是在代码里写死一条执行路径。
-- **能力组合** — 把不同工具和子进程 Workflow 文件作为独立能力单元,按任务动态选择和编排。
-- **Multi-Agent** — 未来可以把不同角色建模为可复用的 Agent Workflow,通过事件、共享 Context 和拉起并等待子进程完成委派、协作、复核与交叉验证。比如与用户对接和长任务的分工。
+这些变化主要落在 Workflow 和 ACL 上，调度器和内核保持不变。AAgent 让这些实验可以快速搭建，并让每次改动都有版本、权限和回退边界。
 
-更重要的是,事件源和 Workflow 解耦后,一次长任务不必表现为“发出请求,等待最终答案”。未来可以把计划变化、阶段结果、工具进度、Agent 间交接和需要用户决策的节点持续转化为事件,让 Terminal、聊天平台或其他客户端呈现可追踪、可介入、可继续的交互过程。这是 AAgent 希望探索的体验:复杂执行发生在后台,但用户始终看得见进度,并能在恰当的时机参与。
+### 示例：ALFWorld 经验迭代 + 主流程演进
 
-### 运行与调试
+[`experiments/alfworld-recovery-scope/`](experiments/alfworld-recovery-scope/README.md) 是一个可替换的示例，演示如何把一种 RSI 设计落到平台上。它把 ALFWorld 的一个 episode 拆成：
 
-终端消息保存在 MongoDB 的 `terminal_messages` 集合（可通过 `MONGO_TERMINAL_COLLECTION` 配置），并按进程终端隔离。用户输入保存历史后，通过携带正文的终端事件进入内核，再追加到当前活跃终端进程的 Redis `input_queue`。`read_terminal_queue` 按顺序消费全部未读消息，队列为空时挂起，唤醒后重试读取；消费和工作流进度原子提交。Workflow 执行 `output_to_terminal` 节点时，将 Agent 输出追加到对应终端。
+- **bootstrap**：固定引导，驱动环境、记录轨迹、调用主流程，并在异常时逐版本恢复；
+- **main**：可演进主流程，决定每一步动作；
+- **iterator**：人为设计的迭代 Workflow，总结经验并提议新的 main；
+- **stable-main**：安装时冻结的恢复底线；
+- **experience / reference**：可写经验与只读节点参考。
 
-ALFWorld 等外部适配器可以通过现有终端 HTTP 接口写入观察并按游标读取 Workflow 输出。终端输入已移除 4000 字符限制，请求体上限为 1 MiB；接口说明见 [终端 HTTP IO 接口](docs/terminal-io.md)。ALFWorld 评测已拆成 `benchmark_worker` 与 `benchmark_webui`，支持网页发布、Redis 分发、MongoDB 轨迹与结果可视化；启动和使用见 [Benchmark 控制台](benchmark_webui/README.md)，终端协议见 [ALFWorld 执行器](alfworld_runner/README.md)。
+iterator 是一个普通 Workflow，由固定执行图约束；平台调度器只负责执行它。换一套 RSI 设计，可以把它整体替换成另一个 Workflow。示例中 ACL 把 bootstrap、stable-main、参考文档和 iterator 自身挡在写门槛之外；固定执行图再把实际写目标限定为 main 和 experience，main 也不能反过来扩权。每次 episode 只产生一个 main 提议；`ready` / `unchanged` / `rejected` 都会记录，拒绝或不变的候选不写文件。这条回路同时是一个受控实验：比较整对回退（workflow + guidance）与按组件选择回退的残余危害和保留收益，结论以任务指标为准。
 
-`webui` 的 `/logs` 页面按进程展示日志，数据来自 MongoDB 的 `process_logs` 集合（可通过 `MONGO_PROCESS_LOG_COLLECTION` 配置）。每个工作流进程和终端进程都有独立记录，可查看进程 ID、父子关系、当前状态、节点轨迹和进程事件。挂起与唤醒事件包含发生时间、等待原因及关联进程 ID，涵盖终端消息和子进程退出；页面支持按状态、进程类型和关键词筛选。新增事件从更新后的运行时开始记录，旧记录不会补造历史事件。
+在这个示例里，iterator 生成候选，`workspace.prepare_main_update` 校验候选，固定文件节点与 ACL 完成提交，ALFWorld `success` / `score` 用于评估，`stable-main` 与 main 版本回退负责兜底。
 
-调度可视化位于 `/scheduler`（顶部「调度」导航），支持最近 5 分钟至 24 小时和不超过 7 天的自定义时间范围。甘特图按进程展示就绪、执行、挂起及等待输入区间，结束状态用菱形标记；当前进程表独立于历史时间范围，展示所有活跃进程的状态、父进程、等待对象、累计执行时间和快照时间，可按类型、状态或关键词筛选，默认每 2 秒刷新，顶部导航栏提供最后同步时间、刷新间隔、暂停／继续和立即刷新按钮。点击进程后，右侧区域自动切换到「进程详情」标签，显示关系与调度事件；历史事件以列表按时间排列，展示中文事件名称、状态、等待对象及错误信息；可随时切回「当前进程表」，筛选和分表选择会保留。页面占满视口，时间线、进程表和进程详情在各自面板内滚动；窄屏上下排列时也按剩余高度分配空间。
+当前 bootstrap 的自动恢复只替换 main 文件；整 workspace 恢复已经有对应的权限位和 API，“整对回退 vs 按组件回退”的策略控制器仍待补齐。
 
-调度页通过只读 `GET /api/scheduler` 接口读取公开 Redis 的当前状态与 MongoDB 的历史事件，不访问 Redis 内核库。页面可分别查看全部活跃进程、就绪队列、运行表、阻塞表和等待输入表；就绪队列按下一次执行的顺序排列并标出位置。历史窗口最多加载 500 条记录，当前表最多显示 1000 条，超过时页面明确提示，概览计数仍覆盖全部活跃进程。任一数据源故障时，另一部分仍可显示。运行时新增逐节点的 `resumed`（再次调度）和 `yielded`（返回就绪）事件，并为快照写入 `observed_at`；WebUI 与 Agent 应一起重新构建。旧记录缺少逐次调度事件时仅展示已有生命周期区间并标注精度限制，不把整段生命周期当成实际执行占用。快照时间表示最近一次状态同步时间，进程长时间等待时不会持续更新。
+更小的起点是 [`docs/examples/restricted-agent/`](docs/examples/restricted-agent/README.md)：三个固定工作流加一份经验文件，只迭代经验，不改主流程；安装脚本会创建文件、绑定 ID 并建立初始 checkpoint。
 
-Agent 在创建、调度、挂起、唤醒、结束及取消进程的事务中，单向同步公开进程投影和索引；公开投影只含 ID、关系、状态、等待对象和计时字段，不发布 Workflow 执行图、Context、输入输出或事件正文。同步与内核提交复用同一个 Redis 实例的跨库事务，取消后的迟到提交不会重新发布旧状态，连接在事务结束前恢复内核库。启动时从内核重建公开投影，清理残留记录并保留就绪队列顺序，同时从内核补同步 MongoDB 进程日志。启动自检发现 MongoDB 未结束记录在内核中已不存在时，将其标为 `lost`（运行状态丢失），保留节点日志并关闭对应的失效终端会话；`finished_at` 复用为启动自检发现丢失的时间，事件记录原因 `runtime_state_lost`，甘特图在该时间截止。已有结束状态为 `completed`（完成）、`failed`（执行失败）、`terminated`（主动终止），`error` 字段保存错误详情。Redis 不可用或仍在加载时不会按空库判定丢失。运行时不会读取公开投影来决定调度。
+#### 示例的变更边界
 
-公开键前缀由 Agent 与 WebUI 共用的 `PUBLIC_SCHEDULER_PREFIX` 配置，默认为 `aagent:scheduler`：
+这些边界由示例回路的 `workspace.prepare_main_update` 实现；换一种 RSI 设计时，按同样方式定义自己的候选校验和能力白名单。
 
-| 公开键后缀 | 类型 | 内容 |
+| 风险 | 机制 |
+| --- | --- |
+| 候选不是合法 Workflow | Workflow 2.0 Schema、语义校验与编译 |
+| 借演进扩权 | 冻结根接口、模型绑定、工具声明和绑定读取链；禁止新增工具、终端 I/O、Session、子进程 |
+| 覆盖并发修改 | revision CAS；过期 revision 直接拒绝 |
+| 改到不该改的文件 | `runtime` / `required` 等级与 checkpoint 能力 |
+| 坏版本上线 | `stable-main`、演进前 checkpoint、按文件恢复计划 |
+| 演进不可审计 | 节点轨迹、checkpoint 差异、只读公开投影 |
+
+候选首先必须通过 Workflow 校验与编译，然后才进入效果评估。静态校验覆盖结构与能力边界，实际效果由任务指标检验。
+
+## 内核与调度
+
+调度循环的核心只有一件事：把 ready 队列里的 `process_id` 交给执行器，并把执行结果原子地写回内核。
+
+- **单写者内核**：进程表、ready / blocked 集合、终端输入缓冲区和 Context 都在内核 Redis 库；只有 `agent_runtime` 写。页面和调度页读的是公开投影。
+- **执行围栏**：`claim` 时为本次执行分配 `execution_id`；提交时校验状态与围栏，过期执行的结果不会覆盖新状态，也不会重复入队。
+- **时间片**：单次最多连续执行 500 ms，或直到节点挂起、结束；之后重新排队。节点之间不会长期独占调度器，但单个长节点（例如一次 LLM 调用）仍会占用执行器。
+- **原子提交**：进程记录、就绪 / 阻塞集合、终端路由和公开投影在同一个 Redis 事务里提交。
+- **空闲等待**：ready 为空时阻塞在公开事件队列，不忙轮询；终端输入、进程命令等事件到达后唤醒匹配的进程。
+- **子进程**：父进程挂起与子进程创建在同一个事务；子进程共享 workspace，退出后唤醒父进程并带回 `result-json` / `error-json`。
+- **崩溃恢复**：启动时从内核重建公开投影；MongoDB 中未结束但内核已不存在的记录标记为 `lost`；失去 root 的 workspace 自动封存。
+
+| 状态 | 含义 |
+| --- | --- |
+| `ready` | 已进入就绪队列，等待被领取 |
+| `running` | 已被领取，持有本次 `execution_id` |
+| `blocked` | 等待 `wait_for` 指定的终端消息或子进程退出 |
+| `completed` | 正常执行到 Output |
+| `failed` | 执行异常 |
+| `terminated` | 被主动终止 |
+| `killed` | 强制终止整棵进程树 |
+| `lost` | 启动对账时发现内核状态已不存在 |
+
+终端进程是唯一不参与调度的进程类型：它只维护输入缓冲区，状态为 `waiting_for_input`。`read_terminal_queue` 原子取走当前批次；队列为空时挂起，消息到达时原子唤醒并重试。提前输入会留在缓冲区里，不会被丢弃。每个 root 进程拥有对外的 `terminal_id`；子进程在树内交接终端路由，外部看到的仍是一条连续消息流。
+
+公开投影是单向的：`agent_runtime` 发布，页面读取，运行时从不读取它做调度决策。前缀由 `PUBLIC_SCHEDULER_PREFIX` 配置（默认 `aagent:scheduler`），包含 `:processes` 状态 Hash、`:ready` 就绪 List、`:running` / `:blocked` / `:waiting_for_input` Set 和 `:meta` 同步时间。投影与内核写入复用同一个 Redis 实例的跨库事务，因此成功提交不会出现投影滞后；这层隔离是数据所有权边界，网络隔离需要额外的部署措施。
+
+单写者避免同一进程被多个 runtime 同时推进；投影与内核分离，页面或调度可视化服务故障、重启不会反向影响调度。
+
+RSI 需要可比较的执行：同一进程不会被并发领取两次；挂起必须对应明确的等待对象；一次执行片段的进程状态与调度索引要么全部提交、要么全部不生效；页面或可视化服务重启不影响调度。于是“某个版本表现如何”才是可比较的。
+
+## 进程模型
+
+AAgent 的进程模型借用了操作系统的几个概念：
+
+| 操作系统 | AAgent |
+| --- | --- |
+| 进程 | workflow 进程；terminal 进程只维护输入缓冲区，不参与调度 |
+| 地址空间 | workspace：root 进程运行期间的临时文件空间 |
+| 进程组 / 会话 | 以 root 为根的进程树；`root_process_id` 在整棵树内不变 |
+| 控制终端 | 对外的 `terminal_id`；子进程在树内交接路由 |
+| fork + exec | `spawn_and_wait_subprocess`：从 workspace 读取子 Workflow 并启动子进程 |
+| 快照 | checkpoint：root 结束时 workspace 自动封存 |
+
+### 每个 workspace 只有一个 root
+
+root 进程从某个 checkpoint 和其中的 Workflow 文件创建。对 root 来说，`root_process_id == process_id`，它持有该 workspace 的 `workspace_id` 和身份令牌。workspace 的生命周期只跟 root 走：root 进入终态后，执行环境把 workspace 封存为当前 head 的子 checkpoint，然后销毁 workspace。
+
+子进程由 `spawn_and_wait_subprocess` 创建：
+
+- `parent_process_id` 指向创建它的进程；
+- `root_process_id` 继承父进程，整棵树内保持不变；
+- `workspace_id` 与父进程相同，共享同一个 workspace；
+- 子进程不会创建新的 workspace，也不会成为新的 root；
+- 子进程从 workspace 中的 Workflow 文件取得自己的 `runtime` / `checkpoints` 权限，并取得独立的随机身份令牌。
+
+因此，子进程结束不会封存 workspace；只有 root 结束才会。
+
+### 等待与唤醒
+
+父进程执行到 `spawn_and_wait_subprocess` 时，会读取当前 workspace 中的子 Workflow 文件、校验输入，然后在同一个事务里挂起自己并创建子进程：
+
+```text
+parent: blocked, wait_for = { kind: process_exit, process_id: child }
+child:  ready,   parent_process_id = parent, root_process_id = root
+```
+
+子进程进入 ready 队列，父进程让出执行器。子进程结束后，内核在同一个事务里写入子进程终态并唤醒父进程；父进程从 `result-json` 或 `error-json` 继续。父进程阻塞期间不占执行时间片，也不轮询子进程。
+
+### 进程树的终止
+
+`terminate_process_tree` 终止目标及其后代，并唤醒树外等待者；`kill_process_tree` 从任意节点定位 root，强制终止整棵树并关闭 root 终端会话。root 终止会触发 workspace 封存；`terminate_process_tree` 只终止子进程时，父进程被唤醒，workspace 保持运行。
+
+## Workflow 2.0
+
+Workflow 是 Agent 的控制流语言。节点之间的连接同时表达执行顺序和数据依赖，因此复杂行为仍然可以被追踪、替换和复用。
+
+- **强类型端口**：内建 `content`、`number`、`map-content`、`list-content`，以及 Workflow 局部 `struct:<id>`。数据连线的类型必须与两端端口精确一致；类型不匹配的连接在编辑器里就画不出来，运行时还会再校验一次。
+- **当前实现 40 种节点**：覆盖接口、分支、循环、局部函数、Context、Session、LLM、本地工具、远程工具、终端和子进程。
+- **局部函数**：函数是真实的子图边界：数据连线只允许在同一函数内部，或从祖先到子空间；跨边界共享状态必须显式使用 Context。
+- **Context 与 Session**：Context 按调用树隔离，子进程可读写祖先 Context，默认 TTL 86400 秒；Session 存入 MongoDB，不随调用结束清理。
+- **分支与错误通路**：Router、Foreach、While Pop 提供控制分支；子流程和 JSON 工具带 `error-out` / `error-json`，失败可以进入显式恢复路径。
+- **先校验再执行**：管理端与 Agent 都做 Schema 和语义校验，包括 Struct 引用、动态端口、连线类型和函数边界；编辑器里的草稿不等于可执行 Workflow。
+
+| 类别 | 节点 |
+| --- | --- |
+| 接口与图 | `input`、`output`、`function_input`、`function_output`、`function_call`、`router`、`foreach`、`while_pop` |
+| 数据构造与转换 | `construct_message`、`construct_content`、`construct_map_content`、`construct_struct`、`map_content_get`、`number_to_content`、`deserialize_json`、`struct_get`、`struct_update`、`struct_to_json`、`json_to_struct`、`construct_list`、`list_append`、`list_length`、`list_get`、`list_slice` |
+| 模型、本地与远程工具 | `llm`、`tool`、`local_tool`、`json_tool`、`remote_sync_tool`、`remote_async_tool`、`construct_tool` |
+| 状态 | `context_create`、`context_read`、`context_write`、`session_create`、`session_read`、`session_write` |
+| 终端 | `read_terminal_queue`、`output_to_terminal` |
+| 组合 | `spawn_and_wait_subprocess` |
+
+`local_tool` 是兼容节点；`tool` 节点按 `metadata.tools` 的 `kind` 选择 local 或 remote。
+
+| 工具类型 | 执行位置 | 发现方式 |
 | --- | --- | --- |
-| `:processes` | Hash | 进程 ID → 精简状态 JSON，含已结束进程的最后状态 |
-| `:ready` | List | 就绪队列，沿用 LPUSH/RPOP，API 返回顺序为下一次执行在前 |
-| `:running` | Set | 正在执行的进程 ID |
-| `:blocked` | Set | 挂起进程 ID |
-| `:waiting_for_input` | Set | 等待输入的终端进程 ID |
-| `:meta` | Hash | 投影初始化时间与最近提交时间；不是运行时心跳 |
+| 本地工具 | `agent_runtime` 进程内的 `tools/` | runtime 把 schema 写入公共 Redis，编辑器读取 |
+| 远程工具 | `tool_provider`，经 `tool_server` 调度 | `tool_server` 的 Provider 注册表 |
 
-![进程终端](docs/images/terminal.png)
+编辑器（`workflow_editor`，8082）只负责设计、导入和导出 JSON，不直接写 checkpoint；文件进入 checkpoint 后，由 WebUI 的检查点编辑页保存内容并设置权限。完整字段、类型和语义见 [Workflow 2.0 协议规范](docs/protocol/workflow_2_0.md)。
 
-### 管理
+## Checkpoint 与 Workspace
 
-管理 WebUI 提供 Sessions、文档和 LLM 模型注册表管理。Workflow 文件在 checkpoint 中管理，并通过 Workflow 编辑器设计和导出。
+checkpoint 是持久镜像，workspace 是 root 进程运行期间独占的临时文件空间。
 
-![模型注册表](docs/images/model-registry.png)
+- **checkpoint 树**：每个 checkpoint 记录 `parent_seq`，可以从任意节点 fork 子节点，也可以原地编辑。
+- **workspace 生命周期**：启动 root 进程时，从选定 checkpoint 复制全部文件生成 workspace；同一进程树内的子进程共享它。root 进入任意终态后，workspace 自动封存为当前 head 的子 checkpoint，然后被销毁。
+- **运行中的 workspace 受保护**：检查点树把它显示为虚线节点，可查看元数据、文件清单和相对 head 的只读差异，但不能编辑、fork 或删除；所属进程仍按 ACL 读写。
+- **恢复语义**：`restore_checkpoint` 把整个 workspace 恢复到分支祖先，包括文件内容和权限；会移除快照之后新增的文件，但保留已持久化的 checkpoint 历史，不恢复运行中的进程状态。`seq=0` 表示空 workspace。
+- **自动封存不覆盖历史**：root 结束时总是生成新节点，起始 checkpoint 保持不变。
 
-### Tool Server
+进程内的 workspace 工具直接使用这套语义：
 
-Provider 在线状态、工具目录和任务流水都在这里看。
+| 工具 | 用途 |
+| --- | --- |
+| `workspace.list_files` / `get_file` / `create_file` / `update_file` / `delete_file` | 按进程 ACL 读写当前 workspace |
+| `workspace.list_checkpoints` / `checkpoint_tree` / `get_parent_checkpoint` / `checkpoint_diff` | 查看分支、父节点和差异 |
+| `workspace.create_checkpoint` / `restore_checkpoint` | 手动快照与整 workspace 恢复 |
+| `workspace.get_file_recovery_plan` | 沿当前分支读取某文件的旧版本，以 stable 文件为底线，只读 |
+| `workspace.prepare_main_update` | 示例回路用的 ALFWorld main 变更门：revision CAS、Workflow 校验与编译、能力边界检查；不执行、不写入 |
 
-![Tool Server 控制台](docs/images/tool-server.png)
+完整生命周期、API 和存储结构见 [Checkpoint 与 Workspace](docs/workspace-checkpoint.md)。
 
-Tool Server 的详细介绍、接口配置与调用示例、完整功能演示图,见 [`tool_server/README.md`](tool_server/README.md)。
+## 文件 ACL
+
+文件 ACL（访问控制列表）是文件元数据的一部分。每个文件保存两组读写等级和三个独立的 checkpoint 能力：
+
+```json
+{
+  "permissions": {
+    "runtime": { "read": 3, "write": 2 },
+    "required": { "read": 1, "write": 3 },
+    "checkpoints": { "read": true, "create": false, "restore": false }
+  }
+}
+```
+
+| 字段 | 决定什么 | 典型用途 |
+| --- | --- | --- |
+| `runtime.read` / `runtime.write` | 执行这个文件时，进程取得的读写等级 | main 以低权限运行，只能读经验 |
+| `required.read` / `required.write` | 其他进程访问这个文件时，需要达到的门槛 | stable-main 要求写 4，iterator 改不动 |
+| `checkpoints.read` / `create` / `restore` | 进程能否查看、创建、回滚 workspace checkpoint | bootstrap 可恢复，main 不行 |
+
+上表的典型值取自 ALFWorld 实验回路。等级是非负整数，数值越大权限越高；读、写分别比较，进程等级不低于文件门槛才允许操作。两组等级独立设置，不会彼此限制。
+
+- **继承**：root 进程从启动的 Workflow 文件取得 `runtime` 和 `checkpoints`；子进程直接采用目标文件的 `runtime`，不以父进程等级为上限；新建文件的两组读写权限都继承创建进程的运行权限，修改已有文件保留原权限。
+- **快照**：进程持有启动时的权限快照。之后修改文件权限，不会追溯改变已启动进程。
+- **默认值**：已有文件和缺少权限的旧进程读写等级均为 0；管理员新建文件的默认等级也是 0。
+- **校验**：workspace 工具和子 Workflow 加载会自动携带 `X-AAgent-Process-ID: <process_id>:<token>` 与 `workspace_id`。`agent_environment` 从内核进程表读取实际等级，校验随机令牌与 workspace 归属，并对每次文件操作检查权限；列表只返回可读文件，权限不足返回 403。
+- **checkpoint 能力**：三个开关互不隐含，缺省均为 `false`；文件读写等级再高也不会自动获得这些能力。
+
+文件 ACL 表达“谁能读写哪个文件”，固定工具节点和 revision CAS 表达“只能改这个 ID、这个版本”。两者叠加，才能把演进限制在 main 和 experience 上。
+
+文件 ACL 是应用层权限；对不受信任代码的强隔离需要额外的操作系统级沙箱。未携带进程身份的管理 API 具有管理权限，管理 API、Redis 和 MongoDB 必须放在可信访问范围内。完整规则与信任边界见 [进程、Checkpoint 与 Workspace 权限](docs/process-permissions.md)。
+
+## 可观测性与日志
+
+AAgent 的执行观测分成三层：
+
+| 层 | 内容 | 读取方 |
+| --- | --- | --- |
+| 内核状态 | 进程表、ready / blocked、终端输入缓冲区、Context | `agent_runtime`；`agent_environment` 只读校验 |
+| 公开投影 | 精简进程状态、调度索引、终端会话 | `agent_environment`、调度页 |
+| 持久进程日志 | 进程记录、节点轨迹、生命周期事件、输入输出 | `/logs` |
+| 终端消息 | 按 `terminal_id` 隔离的输入输出历史 | 终端页 |
+
+### 进程日志
+
+`/logs` 以进程为单位展示执行记录，数据来自 MongoDB 的 `process_logs` 集合。每个 workflow 进程和 terminal 进程各有一条记录；页面通过 `GET /api/process-logs?limit=200` 读取，单次最多 500 条。
+
+![进程日志](docs/images/process-logs.png)
+
+一条记录包含进程身份、父子与 root 关系、状态、开始/结束时间、活跃与总耗时、当前等待和错误；workflow 记录还包含输入输出，以及两类轨迹：
+
+- `events`：生命周期事件，包括创建、开始执行、再次调度、返回就绪、挂起、唤醒和终态；
+- `nodes`：逐节点执行轨迹，记录节点 ID、名称、类型、状态、开始/结束时间和耗时；函数节点还带函数名与调用 ID。
+
+页面把两者合并成“执行时间线”，默认隐藏常规的 `resumed` / `yielded`，保留创建、开始、挂起、唤醒、终态和节点轨迹。等待中的进程会显示等待原因和来源，例如“等待终端消息 · <process_id>”或“等待子进程退出 · <process_id>”。未结束时显示活跃耗时，结束后显示总耗时。
+
+筛选支持状态、进程类型和关键词（进程 ID、工作流名、事件、等待原因）；自动刷新可选 2 / 5 / 10 秒或关闭。展开记录可查看进程信息、当前等待、执行时间线、输入输出和错误；运行中的 workflow 进程可以直接强制结束整棵进程树。标记为 `lost` 的记录会注明结束时间是启动对账发现丢失的时间，而不是真实完成时间。
+
+### 调度可视化
+
+按进程查看就绪、执行、挂起和等待输入的时间线，结束状态用菱形标记；点击进程可查看调度事件、等待对象和错误。右侧当前进程表独立于历史时间范围，可切换全部活跃、就绪队列、运行表、阻塞表和等待输入表，并显示父进程、等待对象、累计执行时间和快照时间。
+
+![调度可视化](docs/images/scheduler.png)
+
+调度页通过只读 `GET /api/scheduler` 读取公开 Redis 与 MongoDB，不访问内核库。甘特图支持最近 5 分钟到 24 小时以及不超过 7 天的自定义范围；历史最多加载 500 条，当前表最多显示 1000 条。默认每 2 秒刷新，可暂停、继续或立即刷新。
+
+### 观测边界
+
+日志是观测数据，不是调度依据。`agent_runtime` 以 Redis 内核状态为准；写入 `process_logs` 失败只记录异常，不会回滚或改变进程状态。
+
+- 公开投影只发布进程 ID、类型、父子关系、终端关联、状态、等待对象和计时字段；不发布 Workflow 执行图、Context、输入输出或事件正文，调度页因此不需要访问内核库。
+- `active_duration_ms` 是累计执行时间，不含挂起；`total_duration_ms` 是开始到结束的墙钟时间，只在终态写入。
+- 进程日志按进程 upsert，`observed_at` 表示最近一次同步时间；它是观测快照，不是事务日志，精确的文件版本差异应看 checkpoint diff。
+- 终端消息是另一条数据流：按 `terminal_id` 隔离保存在 MongoDB，终端页读取消息；内核只消费终端输入缓冲区。
+
+## 检查点树
+
+持久 checkpoint 与运行中的 workspace 在同一棵树里；虚线节点表示受保护的运行空间，右侧可查看文件差异和进程状态。
+
+![检查点树](docs/images/checkpoint-tree.png)
 
 ## 架构
 
+下图按实际依赖画出服务与状态面的主要读写方向；完整依赖见后面的矩阵。
+
 ```mermaid
 flowchart LR
-    WebUI[WebUI 创建进程] -->|写入进程和就绪列表| Redis[(Redis 进程表)]
-    Redis --> Scheduler[Agent 调度器]
-    Scheduler --> Executor[Workflow 执行器]
-    Executor -->|等待终端输入| Blocked[阻塞进程集合]
-    Terminal[进程专属终端] --> Messages[(MongoDB 展示历史)]
-    Terminal -->|携带正文的输入事件| Scheduler
-    Scheduler --> Buffer[Redis 终端进程缓冲区]
-    Buffer -->|读取并消费，空时等待| Executor
-    Executor -->|sync / async| ToolServer[tool_server]
-    ToolServer --> Provider[tool_provider]
-    Executor --> Logs[(MongoDB 进程运行日志)]
+    subgraph 页面
+        UI["webui :8081<br/>终端 / 检查点 / 调度 / 日志"]
+        Editor["workflow_editor :8082<br/>画布编辑与导出"]
+        Manager["manager_webui :8084<br/>模型 / 会话 / 文档"]
+    end
+    subgraph 服务
+        Env["agent_environment :8080<br/>checkpoint / workspace / terminal API"]
+        Runtime["agent_runtime<br/>调度器 / 执行器 / 本地工具"]
+        ToolServer["tool_server :8083<br/>远程工具注册 / 调用 / 任务"]
+        Provider["tool_provider<br/>工具 Provider"]
+    end
+    subgraph 状态
+        Kernel[("Redis 内核库<br/>进程 / 队列 / 输入缓冲区 / Context")]
+        Public[("Redis 公共库<br/>事件 / 会话 / 工具目录 / 投影")]
+        Mongo[("MongoDB<br/>历史 / 文件 / 模型")]
+    end
+    LLM["模型 API<br/>DeepSeek / Kimi / ..."]
+
+    UI -->|/api 同源代理| Env
+    Manager -->|模型 / 会话 / 文档| Mongo
+    Editor -->|模型目录| Mongo
+    Editor -->|本地工具目录（运行时注册）| Public
+    Editor -->|远程工具目录| ToolServer
+
+    Env -->|checkpoint / workspace / 终端 / 日志| Mongo
+    Env -->|create / kill / terminal 事件| Public
+    Public -->|调度投影 / 终端会话| Env
+    Env -.只读进程表.-> Kernel
+
+    Public -->|create / terminal / kill 事件| Runtime
+    Runtime -->|调度投影 / 终端会话 / 本地工具 schema| Public
+    Runtime -->|claim / commit| Kernel
+    Kernel -->|状态 / ready 队列| Runtime
+    Runtime -->|workspace API| Env
+    Runtime -->|进程日志 / 终端消息 / 模型与 Session| Mongo
+    Runtime -->|远程工具：同步 / 异步| ToolServer
+    Runtime -->|LLM 请求| LLM
+
+    Provider -->|注册 / 心跳| ToolServer
+    ToolServer -->|任务 / 调用| Provider
+    ToolServer -->|任务状态 / Provider 投影| Public
+    ToolServer -->|任务日志| Mongo
+    Provider -.文档工具.-> Mongo
 ```
 
-- **进程表** 保存在 Redis；就绪进程由调度器逐个取出执行，阻塞进程等待其 wait_for 指定的进程结束或终端消息。
-- **终端** 是进程专属的被动进程。创建工作流进程时同时创建终端；用户从 WebUI 选择终端后可发送和查看消息。消息正文由内核保存到终端进程缓冲区，并自动唤醒正在等待该终端的工作流。提前输入会保留到读取节点执行，父子终端进程的缓冲区独立。
-- **Workflow** 在进程上下文内执行，output_to_terminal 将输出写入当前进程关联的终端。
-- **tool_server** 管理工具注册、调用和异步任务状态。它的独立回调 outbox 不属于 Agent 进程调度队列。
+`Redis 内核库` 与 `Redis 公共库` 是同一个 Redis 实例的不同 DB。`agent_runtime` 既向公共库发布调度投影与终端会话，也从公共库读取外部事件；`agent_environment` 通过公共库投递命令并读取调度投影 / 终端会话，同时只读内核进程表校验 workspace 身份。
 
-## 服务与端口
+本地工具由 `agent_runtime` 进程内的 `tools/` 直接执行：`local_tool` 节点和 `tool` 节点中 `kind=local` 的声明走这条路径；remote 工具才经过 `tool_server`。本地工具的 schema 由 runtime 注册到公共 Redis，编辑器读取它来展示工具目录。
+
+| 服务 | 主要依赖 | 用途 |
+| --- | --- | --- |
+| `webui` | `agent_environment` | 页面与 `/api/*` 代理；不直连 Redis / MongoDB |
+| `workflow_editor` | MongoDB、Redis 公共库、`tool_server` | 模型目录、本地工具目录、远程工具目录 |
+| `manager_webui` | MongoDB（Redis 仅健康检查） | 模型、Sessions、文档 |
+| `agent_environment` | MongoDB、Redis 公共库、Redis 内核库（只读） | checkpoint / workspace / 终端、命令事件、调度读模型 |
+| `agent_runtime` | Redis 内核库、Redis 公共库、MongoDB、`agent_environment`、`tool_server`、模型 API | 调度、执行、本地工具、workspace API、远程工具与 LLM 调用 |
+| `tool_server` | Redis 公共库、MongoDB、Provider | 任务状态、回调队列、Provider 注册、任务日志 |
+| `tool_provider` | `tool_server`、MongoDB、外部 API | 注册、执行工具、文档工具写入 |
+
+- `webui` 不直接连接 Redis 或 MongoDB；它把 `/api/*` 同源代理到 `agent_environment`。
+- `agent_environment` 负责 checkpoint / workspace 文件、进程创建、终端 HTTP IO 和调度读模型；只读内核进程表来校验工作流的 workspace 身份。
+- `agent_runtime` 是唯一的内核写入者，负责执行、调度、终端输入缓冲区、Context 和公开投影；它也读取公共事件队列，并通过 workspace API 调用执行环境。
+- `agent_runtime` 在进程内执行本地工具；`tool_server` 只负责远程工具的注册、调用和任务状态，`tool_provider` 通过 WebSocket 注册并实际执行远程工具。
+- `manager_webui` 管理模型注册表、Sessions 和文档；`workflow_editor` 从 MongoDB 读模型、从公共 Redis 读本地工具目录、从 Tool Server 读远程工具目录。
+
+`benchmark_worker` 与 `benchmark_webui` 属于 `benchmark` profile，未画入核心拓扑；它们通过 `agent_environment` 创建进程，并使用 Redis 队列与 MongoDB 保存任务和轨迹。
 
 | 服务 | 端口 | 说明 |
 | --- | --- | --- |
-| `webui` | 8081 | FastAPI 页面服务与 `/api/*` 反向代理 |
-| `agent_environment` | 8080（容器内） | 执行环境：checkpoint 树、临时 workspace、终端、进程命令及状态/日志 API |
-| `workflow_editor` | 8082 | Workflow 可视化编辑器(独立服务,只导出 JSON) |
-| `tool_server` | 8083 | 工具注册、调用、任务状态与控制台 |
-| `manager_webui` | 8084 | 管理 WebUI:Sessions、文档、模型 |
-| `agent_runtime` | — | Redis 进程调度器与工作流执行器 |
-| `tool_provider` | — | 工具实际执行方,通过 WebSocket 注册到 Tool Server |
-| `redis` / `mongodb` | — | 队列与存储,仅在 dev 配置下暴露到宿主机 |
+| `webui` | 8081 | 页面服务与 `/api/*` 反向代理 |
+| `agent_environment` | 8080（容器内） | checkpoint 树、workspace、终端、进程命令与调度读模型 |
+| `workflow_editor` | 8082 | Workflow 2.0 可视化编辑器，只导出 JSON |
+| `tool_server` | 8083 | 远程工具注册、调用、任务状态与控制台 |
+| `manager_webui` | 8084 | 管理 WebUI：Sessions、文档、模型 |
+| `benchmark_webui` | 8085 | ALFWorld 评测控制台（`benchmark` profile） |
+| `agent_runtime` | — | 调度器、Workflow 执行器与本地工具 |
+| `tool_provider` | — | 远程工具 Provider，通过 WebSocket 注册到 Tool Server |
 
-## 快速启动
+Redis 使用两个独立数字库，编号必须不同：
 
-1. 安装 Docker Desktop 与 Docker Compose;
-2. 复制环境变量模板并填写当前启用服务所需的配置;
-3. 构建并启动服务。
+| 配置 | 默认库 | 数据 |
+| --- | --- | --- |
+| `REDIS_DB` | 0 | 公共事件队列、终端会话、工具注册及工具服务数据 |
+| `REDIS_KERNEL_DB` | 1 | runtime 进程表、ready / blocked、内部终端索引、Workflow Context |
 
-进程由 Agent WebUI 创建；每个进程拥有独立终端，无需配置全局终端或事件绑定。
+当前部署按单个 runtime 调度循环运行；`agent_environment` 必须保持单实例、单 worker，因为 `CheckpointStore` 依赖进程内锁和状态。变更库编号后不会自动迁移旧库中的运行状态。
+
+## 快速开始
+
+需要 Docker Desktop 与 Docker Compose。
 
 ```powershell
 Copy-Item .env.example .env
-# 编辑 .env
+# 填写模型密钥、MONGO_USER / MONGO_PASS 等配置
 docker compose up --build -d
 docker compose logs -f agent_runtime agent_environment webui
 ```
 
-启动后 Agent WebUI 在 `http://localhost:8081`,管理 WebUI 在 `http://localhost:8084`。
+完整配置项见 [`.env.example`](.env.example)。
 
-在 Agent WebUI 检查点页面创建 checkpoint 并保存 Workflow 2.0 文件后，打开终端页选择 checkpoint 与其中的工作流创建进程。创建请求携带 `checkpoint_seq`、`workflow_file_id` 和输入值；执行环境先从 checkpoint fork 一个临时 workspace，再由调度器从 Redis 就绪列表执行进程。`spawn_and_wait_subprocess` 节点从 `workflow-file` 和 `arguments-json` 输入接收精确 workspace 文件名与 JSON 参数，等待子进程退出后从 `result-json` 返回 JSON 对象；无需声明子 Workflow metadata。连接可选的 `error-out` 分支后，子进程失败或终止会唤醒父进程并通过 `error-json` 返回错误内容；参数 JSON 无效、参数不符合子流程接口、目标 Workflow 文件不存在等调用前错误也进入同一分支，此时 `process_id` 为 `null`，不会创建子进程；未连接时继续传播失败。
+启动后：
 
-## Checkpoint 与 Workspace
+- Agent WebUI：`http://localhost:8081`
+- Workflow 编辑器：`http://localhost:8082`
+- Tool Server 控制台：`http://localhost:8083`
+- 管理 WebUI：`http://localhost:8084`
 
-checkpoint 是持久镜像，workspace 是 root 进程运行期间独占的临时文件空间。进程结束时（无论成功、失败还是被终止），执行环境自动把 workspace 保存为当前分支的子 checkpoint，然后删除 workspace。checkpoint 仍是一棵树，可以从任意节点 fork 新节点或直接启动进程。完整语义见 [docs/workspace-checkpoint.md](docs/workspace-checkpoint.md)。
+### 从画布到第一个进程
 
-workspace checkpoint API 同时注册为 Local Tool，可在工具目录中选择：
+1. 在管理 WebUI 配置一个可用模型，记下模型 ID；Workflow 的 `llm.model` 使用它。
+2. 在 Workflow 编辑器里搭好流程，导出 `.flow` JSON。
+3. 打开 `http://localhost:8081/workspace`，新建 checkpoint，在 checkpoint 中创建文件并写入导出的 JSON。
+4. 在检查点编辑页设置文件权限。需要用到 workspace 工具时，给 `runtime.read` / `runtime.write` 设置足够等级；新文件默认读写等级都是 0，只能访问门槛同为 0 的文件。要读取设置了 `required` 门槛的经验或参考文档，必须把 `runtime` 提到对应等级之上。
+5. 打开终端页，选择 checkpoint 和其中的 Workflow 文件创建进程；输入通过终端进入内核，输出和进度可在 `/logs` 与 `/scheduler` 查看。
 
-| 工具名 | 参数 | 用途 |
-| --- | --- | --- |
-| `workspace.list_checkpoints` | `before_seq?`、`limit?`（默认 50，范围 1–100） | 分页列出当前 workspace 分支上的 checkpoint |
-| `workspace.checkpoint_tree` | 无 | 当前分支树和 `head_seq` |
-| `workspace.get_parent_checkpoint` | `seq?`（默认当前 head） | 返回 `seq` 和 `parent_seq`，按分支祖先查询回滚目标 |
-| `workspace.checkpoint_diff` | `seq` | 相对于父 checkpoint 的文件差异 |
-| `workspace.get_file_recovery_plan` | `file_id`、`stable_file_id`、`checkpoint_seq` | 只读查询当前分支上的不同文件旧版本，以 stable 为底线，返回有序恢复候选 |
-| `workspace.create_checkpoint` | `name` | 保存当前 workspace 快照并推进 head |
-| `workspace.restore_checkpoint` | `seq` | 把当前 workspace 恢复到分支祖先并推进 head |
+创建进程时请求会携带 `checkpoint_seq`、`workflow_file_id` 和输入值；执行环境先从 checkpoint fork 一个临时 workspace，再由调度器从就绪队列执行。进程结束后 workspace 自动封存回 checkpoint 树。
 
-`seq=0` 表示空 workspace，恢复到 0 会清空当前 workspace 文件，但不会改变已持久化的 checkpoint 树。
+### 开发模式
 
-回滚一步：先调用 `workspace.get_parent_checkpoint`（参数 `{}`），再将返回的 `parent_seq` 作为 `workspace.restore_checkpoint` 的 `seq`。第一个 checkpoint 的 `parent_seq` 为 `0`，可恢复为空 workspace。父序号按分支关系确定，恢复后再次查询使用新的当前 head。工具复用 `WORKSPACE_API_URL`（默认 `http://agent_environment:8080`）访问 workspace 作用域 API。
-
-### 环境变量
-
-`.env.example` 已按用途分组:
-
-| 分组 | 变量 |
-| --- | --- |
-| LLM | `DEEPSEEK_*`、`KIMI_*`、`TAVILY_API_KEYS`、`BOCHA_*` |
-| 工具 Provider | QQ_API_BASE_URL、QQ_API_TOKEN（供 QQ 工具调用） |
-| 进程调度 | REDIS_*、AGENT_TOOLS_KEY、ProcessTable、ReadyProcesses、BlockedProcesses |
-| Tool | `TOOL_SERVER_URL`、`TOOL_MAX_WAIT_MS`、`TOOL_CLIENT_*`、`TOOL_PROVIDER_*`、`TOOL_MODULES` |
-| 存储 | `MONGO_*` 及各集合名 |
-
-Redis 使用两个独立数字库，两个编号必须不同：
-
-| 配置 | 默认库 | 数据 |
-| --- | --- | --- |
-| `REDIS_DB` | 0 | 公共事件队列 `external_events`、终端状态 `terminal_sessions`、工具注册及工具服务数据 |
-| `REDIS_KERNEL_DB` | 1 | runtime 进程表、ready / blocked、内部终端索引、Workflow Context |
-
-`webui` 不连接 Redis 或 MongoDB。`agent_environment` 使用公共库投递命令和读取调度投影，并只读查询内核进程表来校验工作流的 workspace 身份；`agent_runtime` 负责内核状态写入，并将精简进程状态及调度索引单向发布到公共库，供调度可视化读取。调度器非阻塞读取内核 ready 队列，每执行一个节点后处理公共库的外部事件；ready 为空时阻塞等待外部事件。当前按单个 runtime 调度循环运行。变更库编号后不自动迁移旧库中的运行状态。
-
-## 执行器与执行环境
-
-`agent_runtime` 负责工作流执行与调度；`agent_environment` 提供 checkpoint 树、临时 workspace、终端交互、创建/终止命令及状态/日志查询。后者接受命令后写入公共 Redis 事件队列，实际进程状态仍由执行器推进。checkpoint 只保存文件及权限，不保存运行中的执行状态。
-
-浏览器通过 `webui:8081` 的同源 `/api/*` 代理访问执行环境；执行器和 benchmark 直接访问 `http://agent_environment:8080`，不依赖前端在线。后端不发布宿主机端口，原有 `http://localhost:8081/api/...` 脚本入口继续兼容。前端 `/healthz` 只检查静态服务；后端 `/api/health` 检查 Redis、MongoDB 与 checkpoint 存储，不要求执行器已经启动。
-
-当前 `CheckpointStore` 依赖进程内锁和状态，`agent_environment` 必须保持单实例、单 worker。集合名、Redis key、API 格式及权限语义保持向前兼容；未携带进程身份的请求仍采用受信任管理端模型，详见 [进程、Checkpoint 与 Workspace 权限](docs/process-permissions.md)。
-
-从旧版迁移时，先构建镜像，再停止旧 `agent` 执行器和旧 Python WebUI，最后启动新服务。旧版全局工作区数据不会自动迁移为 checkpoint 树；如需保留其中的 Workflow 文件，请先导出并在新的检查点中重新导入。若使用 dev 覆盖配置，以下每条 Compose 命令都应加上相同的 `-f` 参数。若曾手动设置 `WORKSPACE_API_URL=http://webui_py:8081`，应更新为 `http://agent_environment:8080`。
+`docker-compose.dev.yml` 挂载宿主机源码；改完代码不用重建镜像，手动跑入口即可：
 
 ```powershell
-docker compose build agent_runtime agent_environment webui
-# 仅用于从旧版升级；全新安装跳过这行。保留旧容器便于排查，不删除数据。
-docker stop agent_aagent webui_py_aagent
-docker compose up -d agent_environment agent_runtime webui
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
-隔离验收不连接日常使用的 Redis/MongoDB：
+发布时只用基础 compose 文件。生产配置中代码和静态资源都在镜像内，修改后重新构建对应服务：
+
+```powershell
+docker compose up -d --build agent_runtime agent_environment webui
+```
+
+### 隔离验收
+
+不连接日常使用的 Redis / MongoDB：
 
 ```powershell
 docker compose -p aagent-environment-test -f tests/environment/docker-compose.yml up -d --build --wait
@@ -210,32 +430,52 @@ docker compose -p aagent-environment-test -f tests/environment/docker-compose.ym
 docker compose -p aagent-environment-test -f tests/environment/docker-compose.yml down -v
 ```
 
-## 开发调试
-
-`docker-compose.dev.yml` 挂载宿主机源码,并让 `agent_runtime` 以 `sleep infinity` 启动,改完代码不用重建镜像,手动跑入口即可:
-
-```powershell
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
-docker compose exec agent_runtime python main.py
-```
-
-发布时不要叠加这个文件。
-
-生产配置中应用代码和前端静态资源都在镜像内，修改后运行 `docker compose up -d --build <服务>`。dev 配置挂载 `agent_environment` 等 Python 服务源码，以及 `webui` 的源码与静态资源；Python 进程修改后需重启。WebUI HTML 使用 `no-store`，JS/CSS 使用 `no-cache`，浏览器会重新验证缓存。
-
 ## 目录结构
 
 ```
-agent_runtime/      执行器：Workflow 校验、解析、执行与调度
-agent_environment/  执行环境：checkpoint 树、临时 workspace、终端、进程与日志 API
-tool_server/        工具注册与调用中心,任务状态、回调投递
-tool_provider/      实际执行工具的 Provider(QQ / Bilibili / 文档)
-webui/             FastAPI 页面服务与 API 代理(8081)
-manager_webui/      管理 WebUI(8084)
-benchmark_webui/    评测控制台(8085)
-benchmark_worker/   ALFWorld 评测 worker
-benchmark_common/   任务配置与 Redis/MongoDB 存储
-workflow_editor/    Workflow 编辑器(8082)
-docs/               设计文档、审查记录与 README 图片
-data/               Redis / MongoDB 持久化数据(不提交)
+agent_runtime/      调度器、执行器、Workflow 校验与编译、内置本地工具
+agent_environment/  checkpoint / workspace 文件、进程创建、终端 IO、调度读模型
+webui/              终端 / 检查点 / 调度 / 日志页面与 /api 代理
+workflow_editor/    Workflow 2.0 画布编辑器
+manager_webui/      模型注册表、Sessions、文档
+tool_server/        远程工具注册、调用、任务状态与控制台
+tool_provider/      远程工具 Provider（QQ / Bilibili / 文档 / 系统）
+benchmark_webui/    ALFWorld 评测控制台
+benchmark_worker/   评测 worker
+benchmark_common/   评测任务配置与存储
+alfworld_runner/    ALFWorld 环境适配
+experiments/        RSI 示例与恢复范围实验
+scripts/            Workflow 构建与安装脚本
+docs/               协议、权限、checkpoint 文档与截图
+tests/              隔离验收与 benchmark 测试
 ```
+
+## 文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [Workflow 2.0 协议](docs/protocol/workflow_2_0.md) | 根对象、节点、端口、连线、Context、Struct、校验与执行语义 |
+| [Checkpoint 与 Workspace](docs/workspace-checkpoint.md) | 概念、生命周期、树、API 与存储结构 |
+| [进程、Checkpoint 与 Workspace 权限](docs/process-permissions.md) | 读写等级、checkpoint 能力、继承与信任边界 |
+| [终端 HTTP IO](docs/terminal-io.md) | 写入输入、增量读取输出与 ALFWorld 适配约定 |
+| [固定工作流与经验迭代](docs/examples/restricted-agent/README.md) | 三个固定工作流、经验文件与稳定备份的受限起点 |
+| [ALFWorld 评测工作流](docs/examples/alfworld-agent/README.md) | bootstrap / main / iterator 的分工与 stable 备份 |
+| [ALFWorld 恢复范围实验](experiments/alfworld-recovery-scope/README.md) | 恢复范围实验、演进迭代器、权限清单与复现命令 |
+| [Tool Server](tool_server/README.md) | 工具协议、Provider 注册、接口与调用示例 |
+| [Benchmark 控制台](benchmark_webui/README.md) | 任务发布、Redis 分发、轨迹与结果可视化 |
+
+更多示例见 [`docs/examples/`](docs/examples/)，包括 [ReAct](docs/examples/react-human-in-loop.md)、[Tool Loop](docs/examples/tool-loop-agent.md) 和 [子流程 JSON](docs/examples/workflow-subprocess-json.md)。
+
+## 状态与边界
+
+- 项目处于实验阶段，架构和协议仍在调整；接口以源码和现行文档为准。
+- 当前按单个 runtime 调度循环运行。
+- 从旧版全局工作区升级时，旧工作区数据不会自动迁移为 checkpoint 树；先导出 Workflow 文件，再在新的 checkpoint 中导入。
+- 文件 ACL 是应用层权限；对不受信任代码的强隔离需要操作系统级沙箱。管理 API、Redis、MongoDB 必须位于可信网络。
+- 示例回路的 `workspace.prepare_main_update` 覆盖版本、语法与能力门禁；候选的实际效果由任务指标检验。
+- Workflow 2.0 是当前执行格式；编辑器可自动迁移 1.6 / 1.7，其他旧版本不自动迁移。
+- 仓库提供可复现的执行、版本化、权限与恢复基础设施，并附带一个可替换的 ALFWorld 示例回路；通用 RSI 方案由使用者在 Workflow 层设计。
+
+## License
+
+[Apache License 2.0](LICENSE)
