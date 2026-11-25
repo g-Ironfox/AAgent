@@ -3,7 +3,7 @@
 .workspace-state span { color:var(--muted); font-size:9px; }
 .workspace-state strong { font-size:12px; }
 .workspace-layout { flex:1; min-height:0; display:grid; grid-template-columns:minmax(240px,310px) minmax(0,1fr); border:1px solid var(--line); background:var(--surface); box-shadow:var(--shadow); }
-.file-sidebar { min-height:0; display:grid; grid-template-rows:auto auto minmax(0,1fr); border-right:1px solid var(--line); background:#fafbf9; }
+.file-sidebar { min-height:0; display:grid; grid-template-rows:auto auto auto minmax(0,1fr); border-right:1px solid var(--line); background:#fafbf9; }
 .sidebar-heading { min-height:80px; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); background:#fff; }
 .sidebar-heading p { margin:0 0 5px; color:var(--green); font:700 9px Consolas,monospace; }
 .sidebar-heading h1 { margin:0; font:700 22px Georgia,"Microsoft YaHei",serif; }

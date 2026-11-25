@@ -5,6 +5,21 @@ import vm from 'node:vm';
 import { editWorkflowMetadata, parseWorkflowFile, validateWorkflowMetadata } from './static/workflow-file.mjs';
 import { workflowCanvasFilename, workflowCanvasSvg } from './static/workflow_canvas.mjs';
 
+test('sidebar reserves the flexible row for files below checkpoint and search controls', async () => {
+  const html = await readFile(new URL('./static/workspace.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('./static/css/workspace.css', import.meta.url), 'utf8');
+  const sidebar = html.match(/<aside\b[^>]*class="file-sidebar"[^>]*>([\s\S]*?)<\/aside>/)?.[1];
+  assert.ok(sidebar, 'workspace must contain the file sidebar');
+  assert.match(sidebar, /class="sidebar-heading"[\s\S]*id="checkpointSelect"[\s\S]*id="searchInput"[\s\S]*id="fileList"/);
+  const rules = css.match(/\.file-sidebar\s*\{[^}]*\}/g) || [];
+  assert.ok(rules.length > 0);
+  assert.match(rules[0], /grid-template-rows:\s*auto\s+auto\s+auto\s+minmax\(0,\s*1fr\)/);
+  for (const rule of rules.slice(1)) {
+    assert.doesNotMatch(rule, /grid-template-rows:/, 'responsive sidebar must preserve the four-row layout');
+  }
+  assert.match(css, /\.file-list\s*\{[^}]*overflow:\s*auto/);
+});
+
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const workflow = () => ({
   schema_version: '2.0', description: 'description', version: 3,
