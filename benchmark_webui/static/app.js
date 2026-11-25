@@ -2,7 +2,8 @@
 const $ = id => document.getElementById(id);
 const state = {jobs: new Map(), job: null, jobId: null, epoch: 0, episode: null,
   episodeAfter: -1, episodePages: [], nextEpisodes: null, episodes: [], cursor: 0,
-  moreEvents: false, jobsCursor: null, loadedMore: false, busy: false, optionsAt: 0};
+  moreEvents: false, jobsCursor: null, loadedMore: false, busy: false, optionsAt: 0,
+  choices: {checkpoints: [], workflows: []}};
 const names = {queued: '排队中', running: '运行中', completed: '已完成', failed: '失败',
   success: '成功', max_steps: '达到步数上限', error: '错误', interrupted: '已中断', environment_done: '环境结束'};
 function el(tag, cls, text) {const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n;}
@@ -16,14 +17,54 @@ async function api(url, options) {
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data));
   return data;
 }
+function validCheckpoint(value) {return /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value));}
+function sourceCheckpoint(job) {
+  const seq = job.config?.checkpoint_seq ?? job.checkpoint_seq;
+  return validCheckpoint(seq) ? '源 Checkpoint #' + seq : '源 Checkpoint 未记录';
+}
+function choiceError() {
+  const seq = $('checkpoint').value, file = $('workflow').value;
+  if (!validCheckpoint(seq)) return '请选择源 Checkpoint（正整数序号）。';
+  if (!state.choices.checkpoints.some(item => String(item.seq) === seq)) return '源 Checkpoint #' + seq + ' 已删除或不可用，请重新选择。';
+  if (!state.choices.workflows.some(item => String(item.checkpoint_seq) === seq && item.file_id === file)) return '请选择此 Checkpoint 中可用的 Workflow。';
+  return '';
+}
+function choiceStatus() {
+  const seq = $('checkpoint').value, file = $('workflow').value;
+  const missingCheckpoint = seq && !state.choices.checkpoints.some(item => String(item.seq) === seq);
+  const missingWorkflow = file && !state.choices.workflows.some(item => String(item.checkpoint_seq) === seq && item.file_id === file);
+  $('checkpoint').setCustomValidity(missingCheckpoint ? '此 Checkpoint 已删除或不可用，请重新选择。' : '');
+  $('workflow').setCustomValidity(missingWorkflow ? '此 Workflow 在所选 Checkpoint 中已不可用，请重新选择。' : '');
+  const warning = $('selection-warning');
+  warning.textContent = missingCheckpoint ? '所选 Checkpoint #' + seq + ' 已删除或不可用；保留原选择，请手动重新选择。' : missingWorkflow ? '所选 Workflow 在 Checkpoint #' + seq + ' 中已不可用；请手动重新选择。' : '';
+  warning.hidden = !warning.textContent;
+}
+function renderChoices(seq = $('checkpoint').value, file = $('workflow').value) {
+  seq = seq == null ? '' : String(seq); file = file || '';
+  const checkpoints = state.choices.checkpoints.filter(item => validCheckpoint(item.seq));
+  const checkpoint = $('checkpoint'), workflow = $('workflow');
+  const placeholder = el('option', '', checkpoints.length ? '请选择源 Checkpoint' : '暂无 Checkpoint，请先创建快照'); placeholder.value = '';
+  checkpoint.replaceChildren(placeholder);
+  for (const item of checkpoints) {
+    const option = el('option', '', '#' + item.seq + (item.name ? ' · ' + item.name : '')); option.value = String(item.seq); checkpoint.append(option);
+  }
+  const available = checkpoints.some(item => String(item.seq) === seq);
+  if (seq && !available) {const missing = el('option', '', '#' + seq + ' · 已删除或不可用'); missing.value = seq; missing.disabled = true; checkpoint.append(missing);}
+  checkpoint.value = seq;
+  const workflows = available ? state.choices.workflows.filter(item => String(item.checkpoint_seq) === seq) : [];
+  const empty = el('option', '', !seq ? '请先选择 Checkpoint' : workflows.length ? '请选择 Workflow' : '此 Checkpoint 暂无可用 Workflow'); empty.value = '';
+  workflow.replaceChildren(empty);
+  for (const item of workflows) {const option = el('option', '', item.workflow_name || item.name || item.file_id); option.value = item.file_id; workflow.append(option);}
+  if (file && !workflows.some(item => item.file_id === file)) {const missing = el('option', '', file + ' · 已删除或不可用'); missing.value = file; missing.disabled = true; workflow.append(missing);}
+  workflow.value = file;
+  workflow.disabled = !available;
+  choiceStatus();
+}
 async function options() {
   const data = await api('/api/options');
-  const select = $('workflow'); const previous = select.value;
-  select.replaceChildren(el('option', '', data.workflows.length ? '请选择 Workflow' : '暂无 Workflow，请先在 Agent WebUI 导入'));
-  select.firstChild.value = '';
-  for (const workflow of data.workflows) {const item = el('option', '', workflow.workflow_name || workflow.name); item.value = workflow.file_id; select.append(item);}
-  select.value = previous;
-  const online = data.workers.filter(item => item.online);
+  state.choices = {checkpoints: data.checkpoints || [], workflows: data.workflows || []};
+  renderChoices();
+  const online = (data.workers || []).filter(item => item.online);
   const ready = online.filter(item => item.dataset_ready);
   const instances = new Set(online.map(item => item.instance_id || item.worker_id));
   const busy = online.filter(item => item.job_id).length;
@@ -36,7 +77,7 @@ function renderJobs() {
   if (!state.jobs.size) container.append(el('p', 'empty', '暂无测试任务，在左侧发布第一次评测。'));
   for (const job of [...state.jobs.values()].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.job_id.localeCompare(a.job_id))) {
     const button = el('button', 'job' + (job.job_id === state.jobId ? ' selected' : ''));
-    const left = el('div'); left.append(el('div', 'job-name', job.config.name), el('div', 'job-meta', job.workflow_name + ' · ' + job.config.split + ' · ' + date(job.created_at)));
+    const left = el('div'); left.append(el('div', 'job-name', job.config.name), el('div', 'job-meta', job.workflow_name + ' · ' + sourceCheckpoint(job) + ' · ' + job.config.split + ' · ' + date(job.created_at)));
     const right = el('div', 'job-end'); right.append(badge(job.status), el('div', 'job-meta', job.summary.completed + ' / ' + job.summary.requested + ' episodes'));
     button.append(left, right); button.onclick = () => selectJob(job.job_id); container.append(button);
   }
@@ -68,7 +109,7 @@ async function selectJob(id) {
 function renderDetail(job) {
   state.job = job;
   $('detail-name').textContent = job.config.name;
-  $('detail-meta').textContent = job.job_id + ' · ' + job.workflow_name + ' · ' + job.config.split + ' · seed ' + job.config.seed;
+  $('detail-meta').textContent = job.job_id + ' · ' + job.workflow_name + ' · ' + sourceCheckpoint(job) + ' · ' + job.config.split + ' · seed ' + job.config.seed;
   $('job-error').hidden = !job.error; $('job-error').textContent = job.error || '';
   $('dispatch-error').hidden = !job.dispatch_error; $('dispatch-error').textContent = '任务已保存，等待队列连接恢复后自动投递：' + (job.dispatch_error || '');
   const s = job.summary;
@@ -86,6 +127,14 @@ function selectEpisode(index) {
   $('trace').replaceChildren(); $('trace-trimmed').hidden = true;
   renderEpisodes(); loadEvents().catch(error => notice(error.message));
 }
+function episodeMetadata(episode) {
+  if (!episode) return '';
+  const result = episode.result || {};
+  const seq = episode.checkpoint_seq ?? result.checkpoint_seq;
+  const process = episode.process_id ?? result.process_id;
+  const workspace = episode.workspace_id ?? result.workspace_id;
+  return [validCheckpoint(seq) ? '源 Checkpoint #' + seq : '', process ? 'Process · ' + process : '', workspace ? 'Workspace · ' + workspace : ''].filter(Boolean).join(' · ');
+}
 function renderEpisodes() {
   const body = $('episodes'); body.replaceChildren();
   const chart = $('chart'); chart.replaceChildren();
@@ -93,6 +142,7 @@ function renderEpisodes() {
   for (const item of state.episodes) {
     const row = el('tr', item.index === state.episode ? 'selected' : ''); row.dataset.index = item.index;
     row.append(el('td', 'mono', '#' + (item.index + 1)));
+    row.firstChild.append(el('small', 'episode-source', episodeMetadata(item)));
     const status = el('td'); status.append(badge(item.status)); row.append(status,
       el('td', 'mono', item.steps), el('td', 'mono', item.score == null ? '—' : item.score), el('td', 'mono', duration(item.duration_seconds)));
     row.onclick = () => selectEpisode(item.index); body.append(row);
@@ -107,7 +157,8 @@ function renderEpisodes() {
   $('episode-page').textContent = '第 ' + (state.episodePages.length + 1) + ' 页';
   const episode = state.episodes.find(item => item.index === state.episode);
   $('trace-episode').textContent = episode ? '#' + (episode.index + 1) : '等待开始';
-  $('terminal-id').textContent = episode ? 'Terminal · ' + episode.terminal_id : '';
+  $('terminal-id').textContent = episode?.terminal_id ? 'Terminal · ' + episode.terminal_id : '';
+  $('episode-source').textContent = episodeMetadata(episode);
 }
 async function episodePage(next) {
   if (next) {state.episodePages.push(state.episodeAfter); state.episodeAfter = state.nextEpisodes;}
@@ -156,19 +207,25 @@ function reuse() {
   if (!state.job) return;
   const form = $('job-form'), config = state.job.config;
   for (const [key, value] of Object.entries(config)) {
+    if (key === 'checkpoint_seq' || key === 'workflow_file_id') continue;
     const field = form.elements.namedItem(key); if (!field) continue;
     if (key === 'inputs') field.value = JSON.stringify(value, null, 2);
     else if (field.type === 'checkbox') field.checked = value;
     else field.value = value;
   }
+  renderChoices(validCheckpoint(config.checkpoint_seq) ? config.checkpoint_seq : '', config.workflow_file_id);
   form.elements.name.value = config.name + ' · rerun';
   form.scrollIntoView({behavior: 'smooth', block: 'start'});
-  notice('已填入配置，点击“发布测试”开始新的评测。', true);
+  const error = choiceError();
+  notice(error ? '已填入配置。' + error : '已填入配置，点击“发布测试”从同一源 Checkpoint 开始新的评测。', !error);
 }
 $('job-form').onsubmit = async event => {
   event.preventDefault(); const form = event.currentTarget, values = new FormData(form);
   const config = Object.fromEntries(values);
   try {
+    const error = choiceError(); if (error) throw new Error(error);
+    config.checkpoint_seq = Number($('checkpoint').value);
+    config.workflow_file_id = $('workflow').value;
     config.inputs = JSON.parse(config.inputs);
     if (!config.inputs || Array.isArray(config.inputs) || typeof config.inputs !== 'object') throw new Error('Workflow inputs 必须是 JSON 对象');
     for (const key of ['episodes', 'max_steps', 'seed', 'action_timeout', 'startup_timeout']) config[key] = Number(config[key]);
@@ -186,6 +243,8 @@ async function refresh() {
     if (Date.now() - state.optionsAt > 15000) await options();
   } catch (error) {notice(error.message);} finally {state.busy = false;}
 }
+$('checkpoint').onchange = () => renderChoices($('checkpoint').value, '');
+$('workflow').onchange = choiceStatus;
 $('refresh').onclick = refresh;
 $('status-filter').onchange = () => {state.jobs.clear(); state.loadedMore = false; loadJobs().catch(error => notice(error.message));};
 $('more-jobs').onclick = () => loadJobs(true).catch(error => notice(error.message));

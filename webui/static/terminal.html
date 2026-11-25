@@ -17,8 +17,8 @@
     <div class="top-actions">
       <nav class="page-nav" aria-label="页面导航">
         <a class="active" href="/terminal.html" aria-current="page">终端</a>
-        <a href="/workspace">工作区</a>
-        <a href="/workspace/replay">检查点</a>
+        <a href="/workspace">检查点编辑</a>
+        <a href="/workspace/replay">检查点树</a>
         <a href="/logs">日志</a><a href="/scheduler">调度</a>
       </nav>
       <div class="sync-meta topbar-sync">
@@ -60,7 +60,9 @@
             <h2 id="createProcessTitle">创建进程</h2>
             <button id="closeProcessDialog" class="icon-button" type="button" aria-label="关闭">×</button>
           </header>
-          <label for="processWorkflowSelect">工作流</label>
+          <label for="processCheckpointSelect">检查点</label>
+          <select id="processCheckpointSelect" required><option value="">加载中…</option></select>
+          <label for="processWorkflowSelect">工作流（来自所选检查点）</label>
           <select id="processWorkflowSelect" required><option value="">加载中…</option></select>
           <label for="processInputs">输入参数（JSON 对象，按工作流输入类型预填，可修改）</label>
           <textarea id="processInputs" rows="5" placeholder="{}">{}</textarea>

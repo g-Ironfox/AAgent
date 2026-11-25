@@ -1,7 +1,7 @@
 """Remove obsolete subprocess declarations and normalize legacy node names.
 
-Supports local files and the current workspace API.
-Fixed per-port subprocess calls still require explicit JSON rewiring."""
+Supports local files and the checkpoint API. Fixed per-port subprocess calls
+still require explicit JSON rewiring."""
 from __future__ import annotations
 
 import argparse
@@ -67,22 +67,28 @@ def migrate_paths(paths, apply=False):
     return count
 
 
-def migrate_workspace(base_url, apply=False):
+def migrate_checkpoints(base_url, apply=False):
     import requests
     base_url = base_url.rstrip("/")
-    response = requests.get(f"{base_url}/api/files", timeout=(3, 30))
+    response = requests.get(f"{base_url}/api/checkpoints", timeout=(3, 30))
     response.raise_for_status()
     changes = []
-    for item in response.json()["items"]:
-        url = f"{base_url}/api/files/{quote(item['file_id'], safe='')}"
-        response = requests.get(url, timeout=(3, 30))
-        response.raise_for_status()
-        file = response.json()
-        content = migrate_content(file["content"])
-        if content != file["content"]:
-            changes.append((url, file, content))
-    for url, file, content in changes:
-        print(f"{'MIGRATE' if apply else 'WOULD MIGRATE'} workspace:{file['name']}")
+    for checkpoint in response.json()["items"]:
+        seq = checkpoint["seq"]
+        files = requests.get(
+            f"{base_url}/api/checkpoints/{seq}/files", timeout=(3, 30)
+        )
+        files.raise_for_status()
+        for item in files.json()["items"]:
+            url = f"{base_url}/api/checkpoints/{seq}/files/{quote(item['file_id'], safe='')}"
+            response = requests.get(url, timeout=(3, 30))
+            response.raise_for_status()
+            file = response.json()
+            content = migrate_content(file["content"])
+            if content != file["content"]:
+                changes.append((url, file, content, seq))
+    for url, file, content, seq in changes:
+        print(f"{'MIGRATE' if apply else 'WOULD MIGRATE'} checkpoint:{seq}/{file['name']}")
         if apply:
             response = requests.put(url, json={"name": file["name"], "content": content,
                                                "revision": file["revision"]}, timeout=(3, 30))
@@ -100,7 +106,7 @@ def main(argv=None):
         parser.error("provide paths or --workspace-url")
     count = migrate_paths(args.paths, args.apply)
     if args.workspace_url:
-        count += migrate_workspace(args.workspace_url, args.apply)
+        count += migrate_checkpoints(args.workspace_url, args.apply)
     print(f"{'Migrated' if args.apply else 'Planned'} {count} documents")
 
 

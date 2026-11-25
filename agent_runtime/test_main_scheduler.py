@@ -96,6 +96,9 @@ class SchedulerTest(unittest.TestCase):
         build_process.return_value = process
         event = {
             'type': 'create_process',
+            'process_id': 'root-1',
+            'workspace_id': 'workspace-1',
+            'checkpoint_seq': 7,
             'workflow_content': '{"schema_version":"2.0"}',
             'workflow_file_id': 'file-1',
             'workflow_name': 'root.flow',
@@ -112,6 +115,7 @@ class SchedulerTest(unittest.TestCase):
         build_process.assert_called_once_with(
             {'schema_version': '2.0'}, {'prompt': 'hello'}, 'file-1', 'root.flow',
             'public-terminal', event['workflow_permissions'],
+            process_id='root-1', workspace_id='workspace-1', checkpoint_seq=7,
         )
         create_process.assert_called_once_with(process)
 

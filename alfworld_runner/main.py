@@ -34,6 +34,8 @@ def main():
         command.add_argument("--max-steps", type=positive, default=50)
         command.add_argument("--seed", type=int, default=42)
         if name == "run":
+            command.add_argument("--checkpoint-seq", type=positive,
+                                 default=os.getenv("ALFWORLD_CHECKPOINT_SEQ"))
             command.add_argument("--workflow-file-id", default=os.getenv("ALFWORLD_WORKFLOW_FILE_ID"))
             command.add_argument("--inputs", type=json.loads, default={})
             command.add_argument("--api-url", default=os.getenv("AAGENT_API_URL", "http://agent_environment:8080"))
@@ -48,6 +50,8 @@ def main():
         download_data()
         return 0
     if args.command == "run":
+        if not args.checkpoint_seq:
+            parser.error("run requires --checkpoint-seq or ALFWORLD_CHECKPOINT_SEQ")
         if not args.workflow_file_id:
             parser.error("run requires --workflow-file-id or ALFWORLD_WORKFLOW_FILE_ID")
         if not isinstance(args.inputs, dict):

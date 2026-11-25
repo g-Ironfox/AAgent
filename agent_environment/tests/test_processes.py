@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import MagicMock
 
 from fastapi.responses import JSONResponse
-from file_store import FileMissingError
+from checkpoint_store import CheckpointMissingError, FileMissingError
 from processes import CreateProcessRequest, create_processes_router
 from redis.exceptions import ConnectionError as RedisConnectionError
 
@@ -20,88 +20,110 @@ class ProcessCreationApiTest(unittest.TestCase):
             route.endpoint for route in router.routes
             if route.path == "/api/processes/workflow-options"
         )
-
-    def test_workflow_options_are_listed_from_valid_files(self):
-        self.store.list_files.return_value = [{"file_id": "file-1", "name": "demo.json"}]
-        self.store.get_file.return_value = {
-            "file_id": "file-1",
-            "name": "demo.json",
-            "content": json.dumps({
-                "schema_version": "2.0",
-                "input_ports": [],
-                "output_ports": [],
-                "nodes": [],
-                "connections": [],
-            }),
+        self.store.get_checkpoint.return_value = {
+            "seq": 1, "name": "base", "files": [],
         }
 
-        result = self.workflow_options()
+    def test_workflow_options_are_listed_from_valid_files(self):
+        self.store.get_checkpoint.return_value = {
+            "seq": 1,
+            "name": "base",
+            "files": [{
+                "file_id": "file-1",
+                "name": "demo.json",
+                "content": json.dumps({
+                    "schema_version": "2.0",
+                    "input_ports": [],
+                    "output_ports": [],
+                    "nodes": [],
+                    "connections": [],
+                }),
+            }],
+        }
+
+        result = self.workflow_options(checkpoint_seq=1)
 
         self.assertEqual(result["items"][0]["file_id"], "file-1")
+        self.assertEqual(result["items"][0]["checkpoint_seq"], 1)
 
-    def test_creation_queues_raw_workflow_and_only_returns_public_identity(self):
+    def test_creation_creates_workspace_and_queues_public_identity(self):
         content = '{"schema_version":"2.0","nodes":[]}'
-        self.store.get_file.return_value = {"name": "demo.flow", "content": content}
+        self.store.get_checkpoint_file.return_value = {
+            "file_id": "file-1", "name": "demo.flow", "content": content,
+        }
+        self.store.create_workspace.return_value = {"workspace_id": "workspace-1"}
 
         result = self.create(CreateProcessRequest(
-            workflow_file_id="file1",
+            checkpoint_seq=1,
+            workflow_file_id="file-1",
             terminal_id="frontend-terminal",
             inputs={"text": "hello"},
         ))
 
+        self.store.create_workspace.assert_called_once()
         self.redis.lpush.assert_called_once()
         queue_name, raw_event = self.redis.lpush.call_args.args
         self.assertEqual(queue_name, "external_events")
         event = json.loads(raw_event)
-        self.assertEqual(event, {
-            "type": "create_process",
-            "workflow_content": content,
-            "workflow_file_id": "file1",
-            "workflow_name": "demo.flow",
-            "workflow_permissions": {
-                "runtime": {"read": 0, "write": 0},
-                "required": {"read": 0, "write": 0},
-            },
-            "inputs": {"text": "hello"},
-            "terminal_id": "frontend-terminal",
-        })
-        self.assertEqual(result, {
-            "status": "queued",
-            "terminal_id": "frontend-terminal",
-            "workflow_name": "demo.flow",
-        })
-        self.assertNotIn("process_id", result)
+        self.assertEqual(event["type"], "create_process")
+        self.assertEqual(event["workspace_id"], "workspace-1")
+        self.assertEqual(event["process_id"], result["process_id"])
+        self.assertEqual(event["checkpoint_seq"], 1)
+        self.assertEqual(event["workflow_content"], content)
+        self.assertEqual(event["workflow_file_id"], "file-1")
+        self.assertEqual(event["workflow_name"], "demo.flow")
+        self.assertEqual(event["inputs"], {"text": "hello"})
+        self.assertEqual(event["terminal_id"], "frontend-terminal")
+        self.assertEqual(result["workspace_id"], "workspace-1")
+        self.assertEqual(result["checkpoint_seq"], 1)
 
-    def test_invalid_workflow_payload_does_not_queue(self):
-        self.store.get_file.return_value = {"name": "demo.flow", "content": "[]"}
+    def test_invalid_workflow_payload_does_not_create_workspace_or_queue(self):
+        self.store.get_checkpoint_file.return_value = {
+            "file_id": "file-1", "name": "demo.flow", "content": "[]",
+        }
 
         result = self.create(CreateProcessRequest(
-            workflow_file_id="file1", terminal_id="frontend-terminal"
+            checkpoint_seq=1, workflow_file_id="file-1", terminal_id="frontend-terminal"
         ))
 
         self.assertIsInstance(result, JSONResponse)
         self.assertEqual(result.status_code, 400)
         self.redis.lpush.assert_not_called()
+        self.store.create_workspace.assert_not_called()
 
     def test_missing_workflow_returns_not_found(self):
-        self.store.get_file.side_effect = FileMissingError("missing")
+        self.store.get_checkpoint_file.side_effect = FileMissingError("missing")
 
         result = self.create(CreateProcessRequest(
-            workflow_file_id="file1", terminal_id="frontend-terminal"
+            checkpoint_seq=1, workflow_file_id="file-1", terminal_id="frontend-terminal"
         ))
 
         self.assertEqual(result.status_code, 404)
         self.redis.lpush.assert_not_called()
 
-    def test_queue_failure_returns_service_unavailable(self):
-        self.store.get_file.return_value = {"name": "demo.flow", "content": "{}"}
+    def test_missing_checkpoint_returns_not_found(self):
+        self.store.get_checkpoint.side_effect = CheckpointMissingError(9)
+
+        result = self.create(CreateProcessRequest(
+            checkpoint_seq=9, workflow_file_id="file-1", terminal_id="frontend-terminal"
+        ))
+
+        self.assertEqual(result.status_code, 404)
+        self.redis.lpush.assert_not_called()
+
+    def test_queue_failure_removes_workspace_and_returns_service_unavailable(self):
+        self.store.get_checkpoint_file.return_value = {
+            "file_id": "file-1", "name": "demo.flow", "content": "{}",
+        }
+        self.store.create_workspace.return_value = {"workspace_id": "workspace-1"}
         self.redis.lpush.side_effect = RedisConnectionError("offline")
 
         result = self.create(CreateProcessRequest(
-            workflow_file_id="file1", terminal_id="frontend-terminal"
+            checkpoint_seq=1, workflow_file_id="file-1", terminal_id="frontend-terminal"
         ))
 
         self.assertEqual(result.status_code, 503)
+        self.store.delete_workspace.assert_called_once_with("workspace-1")
 
     def test_kill_queues_runtime_command(self):
         result = self.kill("process-1")

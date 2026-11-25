@@ -1064,6 +1064,8 @@ def _prepare_subprocess_call(process: WorkflowProcess, parent_node: dict[str, An
         execution_timeout_ms=workflow_execution_timeout_ms(workflow_document),
         permissions=snapshot_process_permissions(workflow_permissions),
         _workspace_token=secrets.token_urlsafe(32),
+        workspace_id=process.workspace_id,
+        checkpoint_seq=process.checkpoint_seq,
         call_stack=next_call_stack,
         ancestor_invocation_ids=[*process.ancestor_invocation_ids, process.invocation_id],
         workflow=json.dumps(child_map, ensure_ascii=False, allow_nan=False),

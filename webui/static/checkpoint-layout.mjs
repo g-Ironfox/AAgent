@@ -5,7 +5,7 @@ export function layoutCheckpointTree(checkpoints) {
   const children = new Map([...byId.keys()].map(id => [id, []]));
   const roots = [];
   for (const item of byId.values()) {
-    const parent = item.data?.parent_seq;
+    const parent = item.parent_seq ?? item.data?.parent_seq;
     if (parent == null || parent === 0) {
       roots.push(item.seq);
       continue;

@@ -70,10 +70,13 @@ class Worker:
 
     def execute(self, job):
         job_id = job["job_id"]
-        config = JobConfig.model_validate(job["config"])
+        config = None
+        requested = (job.get("summary") or {}).get("requested", 0)
         env = client = None
         results = []
         try:
+            config = JobConfig.model_validate(job["config"])
+            requested = config.episodes
             self.check()
             env, games = self.env_factory(CONFIG, config.split, config.max_steps, config.seed)
             if config.episodes > len(games):
@@ -87,6 +90,7 @@ class Worker:
                 self.check()
                 episode_id = uuid4().hex
                 episode = {"job_id": job_id, "index": index, "episode_id": episode_id,
+                           "checkpoint_seq": config.checkpoint_seq,
                            "terminal_id": "alfworld-" + episode_id, "status": "running",
                            "steps": 0, "started_at": now()}
                 self.store.episodes.insert_one(episode)
@@ -101,9 +105,10 @@ class Worker:
                             {"$set": {"steps": message["step"], "score": message["score"],
                                       "success": message["success"]}})
 
-                result = run_episode(env, client, config.workflow_file_id, config.inputs,
-                                     config.max_steps, config.action_timeout, config.startup_timeout,
-                                     config.admissible_commands, journal, episode_id=episode_id)
+                result = run_episode(env, client, config.checkpoint_seq, config.workflow_file_id,
+                                     config.inputs, config.max_steps, config.action_timeout,
+                                     config.startup_timeout, config.admissible_commands,
+                                     journal, episode_id=episode_id)
                 results.append(result)
                 self.store.episodes.update_one({"job_id": job_id, "index": index},
                                                {"$set": dict(result, finished_at=now())})
@@ -116,7 +121,7 @@ class Worker:
             log.exception("Benchmark %s failed", job_id)
             self.store.update_running(job_id, self.worker_id, {
                 "status": "failed", "error": f"{type(error).__name__}: {error}",
-                "summary": summarize(results, config.episodes), "finished_at": now()})
+                "summary": summarize(results, requested), "finished_at": now()})
             self.store.episodes.update_many({"job_id": job_id, "status": "running"},
                 {"$set": {"status": "interrupted", "finished_at": now(), "error": str(error)}})
         finally:

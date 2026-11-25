@@ -186,11 +186,13 @@ def _read_workspace_workflow_record(
         process = current_workflow_process.get()
     except ImportError:
         process = None
-    if process:
-        headers["X-AAgent-Process-ID"] = f"{process.process_id}:{process._workspace_token}"
+    if process is None or not process.workspace_id:
+        raise WorkflowParseError("workflow file loading requires a running process workspace")
+    headers["X-AAgent-Process-ID"] = f"{process.process_id}:{process._workspace_token}"
+    files_url = f"{base_url}/api/workspaces/{quote(process.workspace_id, safe='')}/files"
     try:
         if selector == "name":
-            response = requests.get(f"{base_url}/api/files", headers=headers, timeout=(3, 15))
+            response = requests.get(files_url, headers=headers, timeout=(3, 15))
             response.raise_for_status()
             matches = [item for item in response.json().get("items", []) if item.get("name") == value]
             if len(matches) > 1:
@@ -201,7 +203,7 @@ def _read_workspace_workflow_record(
         else:
             file_id = value
         response = requests.get(
-            f"{base_url}/api/files/{quote(file_id, safe='')}",
+            f"{files_url}/{quote(file_id, safe='')}",
             headers=headers,
             timeout=(3, 15),
         )

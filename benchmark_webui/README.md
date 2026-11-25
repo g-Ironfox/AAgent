@@ -10,7 +10,7 @@
                                                     ↓
                                              benchmark_worker
                                                     ↓
-                               agent_environment /api/processes 创建 Workflow 进程
+                               agent_environment /api/processes（源 checkpoint + 临时 workspace）
                                                     ↓
                                 现有 Agent 调度器执行 Workflow runtime
                                                     ↕ 终端 HTTP JSON 协议
@@ -35,7 +35,7 @@ docker compose --profile benchmark up -d benchmark_worker benchmark_webui
 
 下载命令只获取 ALFWorld 0.4.2 的纯文本数据，并复用既有 `alfworld_data` 命名卷。已有完整下载标记时会跳过下载。数据缺失时 worker 会将测试标记失败，错误信息会提示下载；页面顶部显示在线 worker 和数据准备状态。数据下载不在测试运行时自动进行。
 
-在 Agent WebUI 的工作区导入 `docs/examples/alfworld-look.flow`，回到控制台刷新，在 Workflow 列表中选择它。先发布 episodes=1、每轮步数=2 的测试，验证通信。该示例始终执行 look，正常应达到步数上限，成功率为 0。
+在 Agent WebUI 的检查点编辑页把 `docs/examples/alfworld-look.flow` 保存到一个 checkpoint，回到控制台刷新，在“源 Checkpoint”和 Workflow 列表中选择它。先发布 episodes=1、每轮步数=2 的测试，验证通信。该示例始终执行 look，正常应达到步数上限，成功率为 0。
 
 最小 ReAct 流程可导入 `docs/examples/alfworld-react.flow`，修改 `decide` 节点的模型 ID 后保存，或先生成绑定模型的版本：
 
@@ -51,7 +51,7 @@ python scripts/build_alfworld_workflow.py --react --model-id <模型ID> --output
 python scripts/build_alfworld_workflow.py --model-id <模型ID> --output tmp/alfworld-agent.flow
 ```
 
-模型 ID 来自模型管理；页面选择的是工作区中的 Workflow 文件。模型凭证仍由现有 Agent 使用，benchmark 容器不需要模型凭证。每个 episode 通过 `POST /api/processes` 创建独立的逻辑 runtime 进程，由现有 Agent 调度器执行，不会另起 Agent 服务容器。
+模型 ID 来自模型管理；页面选择的是某个源 Checkpoint 中的 Workflow 文件。模型凭证仍由现有 Agent 使用，benchmark 容器不需要模型凭证。每个 episode 都携带同一个 `checkpoint_seq` 调用 `POST /api/processes`，执行环境为它 fork 独立的临时 workspace，由现有 Agent 调度器执行，不会另起 Agent 服务容器，也不会沿上一轮的结束结果继续。
 
 开发时叠加 `docker-compose.dev.yml` 可挂载源码，benchmark_webui 自动重载。这个覆盖配置将现有 Agent 设为 `sleep infinity`，必须另开终端运行调度器：
 
@@ -67,7 +67,7 @@ docker compose exec agent_runtime python main.py
 | 接口 | 用途 |
 | --- | --- |
 | GET /api/health | 检查 MongoDB 和 Redis |
-| GET /api/options | Workflow 选项、worker 心跳与数据状态 |
+| GET /api/options | Checkpoint 选项、Workflow 选项、worker 心跳与数据状态 |
 | POST /api/jobs | 校验配置并持久化测试，返回 202 |
 | GET /api/jobs?status=running&limit=30&before=ID | 按创建时间倒序列出任务 |
 | GET /api/jobs/{id} | 配置、状态、摘要、版本、游戏文件列表、错误 |
@@ -81,7 +81,8 @@ docker compose exec agent_runtime python main.py
 ```json
 {
   "name": "ALFWorld unseen",
-  "workflow_file_id": "工作区文件ID",
+  "checkpoint_seq": 12,
+  "workflow_file_id": "Checkpoint 内 Workflow 文件ID",
   "split": "valid_unseen",
   "episodes": 10,
   "max_steps": 50,
@@ -120,16 +121,16 @@ docker compose --profile benchmark up -d --build --no-deps benchmark_worker
 | 集合 | 内容 |
 | --- | --- |
 | benchmark_jobs | 配置、状态、租约、摘要、环境版本和游戏清单 |
-| benchmark_episodes | 每轮进度、terminal_id、得分、结束原因、耗时 |
+| benchmark_episodes | 每轮进度、checkpoint_seq、terminal_id、process_id、workspace_id、得分、结束原因、耗时 |
 | benchmark_events | 带 seq 和时间戳的 observation、action、result |
 | benchmark_workers | 每个执行子进程的心跳、任务、容器实例、slot、PID、并发数和数据状态 |
 
-完整观测与动作保存在 benchmark_events；Workflow 额外输出仍在现有终端消息集合。日志没有自动删除策略。Workflow 文件在每轮创建进程时由 agent_environment 读取，运行期间请保持文件和模型配置稳定；这版不提供不可变的 Workflow/模型快照。现有 API 没有强制取消 runtime 的接口，异常时只会尽力发 done 让流程退出；自定义 Workflow 需要处理结束消息。
+完整观测与动作保存在 benchmark_events；Workflow 额外输出仍在现有终端消息集合。日志没有自动删除策略。每个 episode 创建进程时，agent_environment 从任务的同一个源 Checkpoint fork 临时 workspace；运行期间的 Workflow 文件和权限来自该快照，结束后 workspace 自动封存为 checkpoint。任务本身不保存 checkpoint 的额外副本，源 checkpoint 被删除后旧任务不能复用配置重跑。现有 API 没有强制取消 runtime 的接口，异常时只会尽力发 done 让流程退出；自定义 Workflow 需要处理结束消息。
 
 保留的独立 CLI 可继续运行，结果输出为文件：
 
 ```powershell
-docker compose --profile benchmark run --rm --no-deps --entrypoint python -v ./data/alfworld/results:/results benchmark_worker -m alfworld_runner.main run --workflow-file-id <工作区文件ID> --episodes 1 --max-steps 2
+docker compose --profile benchmark run --rm --no-deps --entrypoint python -v ./data/alfworld/results:/results benchmark_worker -m alfworld_runner.main run --checkpoint-seq <检查点序号> --workflow-file-id <Checkpoint 内文件ID> --episodes 1 --max-steps 2
 ```
 
 ## 验证

@@ -1,4 +1,5 @@
 import { fetchTerminalHistory, fetchTerminalSessions, submitTerminal, fetchProcessWorkflowOptions, createProcess } from './api.js';
+import { fetchCheckpoints } from './file-api.js';
 import { createAutoRefresh } from './auto-refresh.js';
 
 const state = {
@@ -13,6 +14,7 @@ const state = {
   drafts: new Map(),
   sessions: [],
   creating: false,
+  checkpoints: [],
   workflows: [],
   sessionRevision: 0,
 };
@@ -20,6 +22,7 @@ const elements = {
   createButton: document.querySelector('#createProcessButton'),
   createDialog: document.querySelector('#createProcessDialog'),
   createForm: document.querySelector('#createProcessForm'),
+  checkpointSelect: document.querySelector('#processCheckpointSelect'),
   workflowSelect: document.querySelector('#processWorkflowSelect'),
   processInputs: document.querySelector('#processInputs'),
   createStatus: document.querySelector('#processCreateStatus'),
@@ -241,37 +244,66 @@ async function sendMessage() {
   }
 }
 
+async function loadWorkflowOptions(checkpointSeq, preferred = null) {
+  elements.submitProcess.disabled = true;
+  elements.workflowSelect.disabled = true;
+  const loading = document.createElement('option');
+  loading.value = '';
+  loading.textContent = '加载中…';
+  elements.workflowSelect.replaceChildren(loading);
+  const result = await fetchProcessWorkflowOptions(checkpointSeq);
+  state.workflows = result.items || [];
+  const options = state.workflows.map((workflow) => {
+    const option = document.createElement('option');
+    option.value = workflow.file_id;
+    option.textContent = workflow.name;
+    return option;
+  });
+  elements.workflowSelect.replaceChildren(...options);
+  if (preferred && state.workflows.some((item) => item.file_id === preferred)) {
+    elements.workflowSelect.value = preferred;
+  } else {
+    elements.workflowSelect.value = state.workflows[0]?.file_id || '';
+  }
+  fillProcessInputs();
+  elements.workflowSelect.disabled = false;
+  elements.submitProcess.disabled = !options.length;
+  if (!options.length) throw new Error('该检查点中暂无工作流，请先在检查点中创建并保存工作流文件');
+}
+
 async function openCreateProcess() {
   if (state.sending || state.creating) return;
   elements.createStatus.textContent = '';
   elements.createStatus.className = 'send-status';
   elements.submitProcess.disabled = true;
   elements.workflowSelect.disabled = true;
+  elements.checkpointSelect.disabled = true;
   elements.createDialog.showModal();
   try {
-    const result = await fetchProcessWorkflowOptions();
-    state.workflows = result.items || [];
-    const previous = elements.workflowSelect.value;
-    const options = state.workflows.map((workflow) => {
+    const result = await fetchCheckpoints();
+    state.checkpoints = result.items || [];
+    if (!state.checkpoints.length) throw new Error('还没有检查点，请先在工作区创建检查点');
+    const previousCheckpoint = Number(elements.checkpointSelect.value);
+    const options = state.checkpoints.map((checkpoint) => {
       const option = document.createElement('option');
-      option.value = workflow.file_id;
-      option.textContent = workflow.name;
+      option.value = String(checkpoint.seq);
+      option.textContent = '#' + checkpoint.seq + ' · ' + (checkpoint.name || '检查点');
       return option;
     });
-    elements.workflowSelect.replaceChildren(...options);
-    if (state.workflows.some((item) => item.file_id === previous)) {
-      elements.workflowSelect.value = previous;
-    } else {
-      elements.workflowSelect.value = state.workflows[0]?.file_id || '';
-      fillProcessInputs();
-    }
-    if (!options.length) throw new Error('工作区中暂无工作流，请先在工作区创建并保存工作流文件');
-    elements.submitProcess.disabled = false;
+    elements.checkpointSelect.replaceChildren(...options);
+    elements.checkpointSelect.value = String(
+      state.checkpoints.some((item) => item.seq === previousCheckpoint)
+        ? previousCheckpoint
+        : state.checkpoints[0].seq
+    );
+    const preferred = elements.workflowSelect.value;
+    await loadWorkflowOptions(Number(elements.checkpointSelect.value), preferred);
   } catch (error) {
     elements.createStatus.className = 'send-status error';
     elements.createStatus.textContent = error.message;
   } finally {
     elements.workflowSelect.disabled = false;
+    elements.checkpointSelect.disabled = state.creating;
   }
 }
 
@@ -303,17 +335,23 @@ async function submitNewProcess() {
     elements.createStatus.textContent = '输入参数必须是合法的 JSON 对象';
     return;
   }
-  if (!elements.workflowSelect.value) return;
+  if (!elements.workflowSelect.value || !elements.checkpointSelect.value) return;
   state.creating = true;
   elements.submitProcess.disabled = true;
   elements.workflowSelect.disabled = true;
+  elements.checkpointSelect.disabled = true;
   elements.processInputs.disabled = true;
   elements.closeDialog.disabled = true;
   elements.cancelDialog.disabled = true;
   updateComposerState();
   try {
     const terminalId = crypto.randomUUID();
-    const result = await createProcess(elements.workflowSelect.value, terminalId, inputs);
+    const result = await createProcess(
+      Number(elements.checkpointSelect.value),
+      elements.workflowSelect.value,
+      terminalId,
+      inputs,
+    );
     state.drafts.set(state.terminalId || '', elements.input.value);
     state.sessionRevision += 1;
     state.pendingSessions.set(terminalId, {
@@ -339,6 +377,7 @@ async function submitNewProcess() {
     state.creating = false;
     elements.submitProcess.disabled = false;
     elements.workflowSelect.disabled = false;
+    elements.checkpointSelect.disabled = false;
     elements.processInputs.disabled = false;
     elements.closeDialog.disabled = false;
     elements.cancelDialog.disabled = false;
@@ -347,6 +386,17 @@ async function submitNewProcess() {
 }
 
 elements.createButton.addEventListener('click', openCreateProcess);
+elements.checkpointSelect.addEventListener('change', async () => {
+  elements.createStatus.textContent = '';
+  elements.createStatus.className = 'send-status';
+  try {
+    await loadWorkflowOptions(Number(elements.checkpointSelect.value));
+    elements.workflowSelect.disabled = false;
+  } catch (error) {
+    elements.createStatus.className = 'send-status error';
+    elements.createStatus.textContent = error.message;
+  }
+});
 elements.workflowSelect.addEventListener('change', fillProcessInputs);
 elements.createForm.addEventListener('submit', (event) => {
   event.preventDefault();

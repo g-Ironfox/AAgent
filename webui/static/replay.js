@@ -1,6 +1,6 @@
 import { layoutCheckpointTree } from './checkpoint-layout.mjs';
 
-const state = { checkpoints: [], layout: null, view: {scale: 1, x: 0, y: 0}, requestId: 0, headSeq: 0, selected: null, busy: false };
+const state = { checkpoints: [], layout: null, view: {scale: 1, x: 0, y: 0}, requestId: 0, selected: null, busy: false };
 const el = Object.fromEntries([
   'eventCount', 'refreshButton', 'eventList', 'detailEyebrow', 'detailTitle', 'detailMeta',
   'detailSeq', 'checkoutButton', 'detailEmpty', 'diffList', 'pageStatus',
@@ -63,34 +63,26 @@ function renderTree() {
   for (const node of state.layout.nodes) {
     const checkpoint = node.checkpoint;
     const button = document.createElement('button');
-    const isHead = checkpoint.seq === state.headSeq;
     button.type = 'button';
-    button.className = 'graph-node' + (isHead ? ' is-head' : '') + (state.selected?.seq === checkpoint.seq ? ' selected' : '');
+    button.className = 'graph-node' + (state.selected?.seq === checkpoint.seq ? ' selected' : '');
     button.style.left = node.x + 'px';
     button.style.top = node.y + 'px';
     button.style.width = node.width + 'px';
     button.style.height = node.height + 'px';
     button.setAttribute('aria-pressed', String(state.selected?.seq === checkpoint.seq));
-    button.setAttribute('aria-current', isHead ? 'location' : 'false');
-    button.setAttribute('aria-label', (checkpoint.data?.name || '检查点') + ' #' + checkpoint.seq + (isHead ? '，当前 HEAD' : ''));
-    button.title = (checkpoint.data?.name || '检查点') + (checkpoint.seq ? ' · ' + formatTime(checkpoint.timestamp) : '');
+    button.setAttribute('aria-label', (checkpoint.name || '检查点') + ' #' + checkpoint.seq);
+    button.title = (checkpoint.name || '检查点') + (checkpoint.seq ? ' · ' + formatTime(checkpoint.created_at) : '');
     const title = document.createElement('strong');
-    title.textContent = checkpoint.data?.name || '检查点';
+    title.textContent = checkpoint.name || '检查点';
     const meta = document.createElement('span');
     meta.className = 'graph-node-meta';
     const seq = document.createElement('small');
-    const date = new Date(checkpoint.timestamp);
+    const date = new Date(checkpoint.created_at);
     const time = checkpoint.seq && !Number.isNaN(date.getTime())
       ? ' · ' + new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
       : '';
     seq.textContent = '#' + checkpoint.seq + time;
     meta.append(seq);
-    if (isHead) {
-      const badge = document.createElement('small');
-      badge.className = 'head-label';
-      badge.textContent = 'HEAD';
-      meta.append(badge);
-    }
     button.append(title, meta);
     button.addEventListener('click', () => selectCheckpoint(checkpoint));
     el.treeScene.append(button);
@@ -144,25 +136,25 @@ async function selectCheckpoint(checkpoint) {
   const requestId = ++state.requestId;
   state.selected = checkpoint;
   renderTree();
-  el.detailTitle.textContent = checkpoint.data?.name || '检查点';
+  el.detailTitle.textContent = checkpoint.name || '检查点';
   el.detailSeq.textContent = '#' + checkpoint.seq;
   el.detailEyebrow.textContent = '检查点差异';
-  el.detailMeta.textContent = checkpoint.data?.parent_seq == null
-    ? '根节点'
-    : '父节点 #' + checkpoint.data.parent_seq + ' · ' + formatTime(checkpoint.timestamp);
-  el.checkoutButton.disabled = state.busy || checkpoint.seq === state.headSeq;
+  el.detailMeta.textContent = checkpoint.parent_seq == null
+    ? '根节点 · ' + formatTime(checkpoint.created_at)
+    : '父节点 #' + checkpoint.parent_seq + ' · ' + formatTime(checkpoint.created_at);
+  el.checkoutButton.disabled = state.busy;
   el.detailEmpty.hidden = true;
   el.diffList.hidden = false;
   el.diffList.replaceChildren();
   try {
-    const response = await fetch('/api/files/checkpoints/' + checkpoint.seq + '/diff', { cache: 'no-store' });
+    const response = await fetch('/api/checkpoints/' + checkpoint.seq + '/diff', { cache: 'no-store' });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status);
     if (requestId !== state.requestId) return;
     if (!body.changes.length) {
       const empty = document.createElement('p');
       empty.className = 'diff-empty';
-      empty.textContent = checkpoint.data?.parent_seq == null ? '根检查点没有文件差异' : '此检查点与父节点没有文件差异';
+      empty.textContent = checkpoint.parent_seq == null ? '根检查点没有文件差异' : '此检查点与父节点没有文件差异';
       el.diffList.append(empty);
     }
     for (const change of body.changes) {
@@ -201,11 +193,10 @@ async function loadTree() {
   el.refreshButton.disabled = true;
   setStatus('正在读取检查点树…');
   try {
-    const response = await fetch('/api/files/checkpoints/tree', { cache: 'no-store' });
+    const response = await fetch('/api/checkpoints/tree', { cache: 'no-store' });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status);
     state.checkpoints = body.items || [];
-    state.headSeq = body.head_seq || 0;
     renderTree();
     fitTree();
     if (state.selected) {
@@ -218,26 +209,35 @@ async function loadTree() {
   } finally {
     state.busy = false;
     el.refreshButton.disabled = false;
-    el.checkoutButton.disabled = !state.selected || state.selected.seq === state.headSeq;
+    el.checkoutButton.disabled = !state.selected;
   }
 }
 
 el.checkoutButton.addEventListener('click', async () => {
-  if (!state.selected || state.busy || state.selected.seq === state.headSeq) return;
-  if (!window.confirm('Checkout 到「' + (state.selected.data?.name || '初始工作区') + '」(#' + state.selected.seq + ')？当前工作区内容将被替换。')) return;
+  if (!state.selected || state.busy) return;
+  const name = window.prompt('子检查点名称', (state.selected.name || 'checkpoint') + ' · fork');
+  if (name === null) return;
+  if (!name.trim()) {
+    setStatus('检查点名称不能为空', true);
+    return;
+  }
   state.busy = true;
   el.checkoutButton.disabled = true;
   try {
-    const response = await fetch('/api/files/checkpoints/' + state.selected.seq + '/restore', { method: 'POST' });
+    const response = await fetch('/api/checkpoints', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name.trim(), parent_seq: state.selected.seq }),
+    });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status);
     await loadTree();
-    setStatus('已恢复到检查点 #' + body.data.checkpoint_seq);
+    setStatus('已 fork 子检查点 #' + body.seq);
   } catch (error) {
-    setStatus(error.message || 'Checkout 失败', true);
+    setStatus(error.message || 'Fork 失败', true);
   } finally {
     state.busy = false;
-    el.checkoutButton.disabled = !state.selected || state.selected.seq === state.headSeq;
+    el.checkoutButton.disabled = !state.selected;
   }
 });
 

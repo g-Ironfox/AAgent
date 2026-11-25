@@ -42,6 +42,10 @@ def build_workflow_process(
     file_name: str,
     terminal_id: str,
     permissions: dict | None = None,
+    *,
+    process_id: str | None = None,
+    workspace_id: str | None = None,
+    checkpoint_seq: int | None = None,
 ) -> WorkflowProcess:
     from workflow_nodes import propagate_workflow_output, workflow_execution_timeout_ms
     from workflow_parser import parse_workflow
@@ -76,13 +80,15 @@ def build_workflow_process(
         input_values[port["name"]] = value
         propagate_workflow_output(workflow, input_node, port["id"], value)
     return WorkflowProcess(
-        process_id=uuid4().hex,
+        process_id=process_id or uuid4().hex,
         process_type="workflow",
         status="ready",
         parent_process_id="user_interface",
         workflow_file_id=file_id,
         permissions=process_permissions,
         _workspace_token=secrets.token_urlsafe(32),
+        workspace_id=workspace_id,
+        checkpoint_seq=checkpoint_seq,
         workflow_name=file_name,
         execution_timeout_ms=workflow_execution_timeout_ms(document),
         workflow_file=file_name,

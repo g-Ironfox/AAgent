@@ -12,7 +12,7 @@
 
 每个工作流进程创建时都会分配独立的终端进程。终端消息历史按终端 ID 保存在 MongoDB，供 WebUI 展示；内核在各终端进程的 Redis 状态中独立缓冲未消费输入。进程记录和就绪/阻塞状态也保存在 Redis。
 
-工作区文件支持独立的运行权限和访问权限；Workflow 进程从所执行的文件取得读写等级，新建文件继承创建进程的等级。配置与继承规则见 [进程与文件权限](docs/process-permissions.md)。
+checkpoint 与 workspace 文件支持独立的运行权限和访问权限；Workflow 进程从所执行的文件取得读写等级，新建文件继承创建进程的等级。配置与继承规则见 [进程与文件权限](docs/process-permissions.md)。
 
 固定的引导、任务主流程和经验迭代器示例，以及权限初始化安装脚本，见 [固定工作流与经验迭代](docs/examples/restricted-agent/README.md)。
 
@@ -78,7 +78,7 @@ Agent 在创建、调度、挂起、唤醒、结束及取消进程的事务中�
 
 ### 管理
 
-管理 WebUI 提供 Sessions、文档和 LLM 模型注册表管理。Workflow 文件在工作区中管理，并通过 Workflow 编辑器设计和导出。
+管理 WebUI 提供 Sessions、文档和 LLM 模型注册表管理。Workflow 文件在 checkpoint 中管理，并通过 Workflow 编辑器设计和导出。
 
 ![模型注册表](docs/images/model-registry.png)
 
@@ -117,7 +117,7 @@ flowchart LR
 | 服务 | 端口 | 说明 |
 | --- | --- | --- |
 | `webui` | 8081 | FastAPI 页面服务与 `/api/*` 反向代理 |
-| `agent_environment` | 8080（容器内） | 执行环境：工作区、checkpoint、终端、进程命令及状态/日志 API |
+| `agent_environment` | 8080（容器内） | 执行环境：checkpoint 树、临时 workspace、终端、进程命令及状态/日志 API |
 | `workflow_editor` | 8082 | Workflow 可视化编辑器(独立服务,只导出 JSON) |
 | `tool_server` | 8083 | 工具注册、调用、任务状态与控制台 |
 | `manager_webui` | 8084 | 管理 WebUI:Sessions、文档、模型 |
@@ -142,23 +142,27 @@ docker compose logs -f agent_runtime agent_environment webui
 
 启动后 Agent WebUI 在 `http://localhost:8081`,管理 WebUI 在 `http://localhost:8084`。
 
-在 Agent WebUI 工作区保存 Workflow 2.0 文件后，打开终端页创建进程并选择该工作流。创建请求直接携带 workflow_file_id 和输入值；调度器从 Redis 就绪列表执行进程。`spawn_and_wait_subprocess` 节点从 `workflow-file` 和 `arguments-json` 输入接收精确工作区文件名与 JSON 参数，等待子进程退出后从 `result-json` 返回 JSON 对象；无需声明子 Workflow metadata。连接可选的 `error-out` 分支后，子进程失败或终止会唤醒父进程并通过 `error-json` 返回错误内容；参数 JSON 无效、参数不符合子流程接口、目标 Workflow 文件不存在等调用前错误也进入同一分支，此时 `process_id` 为 `null`，不会创建子进程；未连接时继续传播失败。
+在 Agent WebUI 检查点页面创建 checkpoint 并保存 Workflow 2.0 文件后，打开终端页选择 checkpoint 与其中的工作流创建进程。创建请求携带 `checkpoint_seq`、`workflow_file_id` 和输入值；执行环境先从 checkpoint fork 一个临时 workspace，再由调度器从 Redis 就绪列表执行进程。`spawn_and_wait_subprocess` 节点从 `workflow-file` 和 `arguments-json` 输入接收精确 workspace 文件名与 JSON 参数，等待子进程退出后从 `result-json` 返回 JSON 对象；无需声明子 Workflow metadata。连接可选的 `error-out` 分支后，子进程失败或终止会唤醒父进程并通过 `error-json` 返回错误内容；参数 JSON 无效、参数不符合子流程接口、目标 Workflow 文件不存在等调用前错误也进入同一分支，此时 `process_id` 为 `null`，不会创建子进程；未连接时继续传播失败。
 
-工作区 checkpoint API 同时注册为 Local Tool，可在工具目录中选择：
+## Checkpoint 与 Workspace
+
+checkpoint 是持久镜像，workspace 是 root 进程运行期间独占的临时文件空间。进程结束时（无论成功、失败还是被终止），执行环境自动把 workspace 保存为当前分支的子 checkpoint，然后删除 workspace。checkpoint 仍是一棵树，可以从任意节点 fork 新节点或直接启动进程。完整语义见 [docs/workspace-checkpoint.md](docs/workspace-checkpoint.md)。
+
+workspace checkpoint API 同时注册为 Local Tool，可在工具目录中选择：
 
 | 工具名 | 参数 | 用途 |
 | --- | --- | --- |
-| `workspace.list_checkpoints` | `before_seq?`、`limit?`（默认 50，范围 1–100）、`file_id?` | 分页列表，返回 `items`、`has_more`、`next_before_seq` |
-| `workspace.checkpoint_tree` | 无 | 分支树和当前 `head_seq` |
+| `workspace.list_checkpoints` | `before_seq?`、`limit?`（默认 50，范围 1–100） | 分页列出当前 workspace 分支上的 checkpoint |
+| `workspace.checkpoint_tree` | 无 | 当前分支树和 `head_seq` |
 | `workspace.get_parent_checkpoint` | `seq?`（默认当前 head） | 返回 `seq` 和 `parent_seq`，按分支祖先查询回滚目标 |
 | `workspace.checkpoint_diff` | `seq` | 相对于父 checkpoint 的文件差异 |
 | `workspace.get_file_recovery_plan` | `file_id`、`stable_file_id`、`checkpoint_seq` | 只读查询当前分支上的不同文件旧版本，以 stable 为底线，返回有序恢复候选 |
-| `workspace.create_checkpoint` | `name` | 保存当前工作区快照 |
-| `workspace.restore_checkpoint` | `seq` | 恢复整个工作区并更新文件 revision |
+| `workspace.create_checkpoint` | `name` | 保存当前 workspace 快照并推进 head |
+| `workspace.restore_checkpoint` | `seq` | 把当前 workspace 恢复到分支祖先并推进 head |
 
-`seq=0` 表示空工作区，恢复到 0 会清空工作区文件。工具复用 `WORKSPACE_API_URL`（默认 `http://agent_environment:8080`）访问现有 API。
+`seq=0` 表示空 workspace，恢复到 0 会清空当前 workspace 文件，但不会改变已持久化的 checkpoint 树。
 
-回滚一步：先调用 `workspace.get_parent_checkpoint`（参数 `{}`），再将返回的 `parent_seq` 作为 `workspace.restore_checkpoint` 的 `seq`。第一个 checkpoint 的 `parent_seq` 为 `0`，可恢复为空工作区；当前已为空工作区时返回 `parent_seq: null`，此时没有更早的回滚目标。父序号按分支关系确定，恢复后再次查询使用新的当前 head。
+回滚一步：先调用 `workspace.get_parent_checkpoint`（参数 `{}`），再将返回的 `parent_seq` 作为 `workspace.restore_checkpoint` 的 `seq`。第一个 checkpoint 的 `parent_seq` 为 `0`，可恢复为空 workspace。父序号按分支关系确定，恢复后再次查询使用新的当前 head。工具复用 `WORKSPACE_API_URL`（默认 `http://agent_environment:8080`）访问 workspace 作用域 API。
 
 ### 环境变量
 
@@ -183,13 +187,13 @@ Redis 使用两个独立数字库，两个编号必须不同：
 
 ## 执行器与执行环境
 
-`agent_runtime` 负责工作流执行与调度；`agent_environment` 提供工作区、checkpoint、终端交互、创建/终止命令及状态/日志查询。后者接受命令后写入公共 Redis 事件队列，实际进程状态仍由执行器推进。checkpoint 仅恢复工作区文件及权限，不恢复运行中的执行状态。
+`agent_runtime` 负责工作流执行与调度；`agent_environment` 提供 checkpoint 树、临时 workspace、终端交互、创建/终止命令及状态/日志查询。后者接受命令后写入公共 Redis 事件队列，实际进程状态仍由执行器推进。checkpoint 只保存文件及权限，不保存运行中的执行状态。
 
-浏览器通过 `webui:8081` 的同源 `/api/*` 代理访问执行环境；执行器和 benchmark 直接访问 `http://agent_environment:8080`，不依赖前端在线。后端不发布宿主机端口，原有 `http://localhost:8081/api/...` 脚本入口继续兼容。前端 `/healthz` 只检查静态服务；后端 `/api/health` 检查 Redis、MongoDB 与工作区初始化，不要求执行器已经启动。
+浏览器通过 `webui:8081` 的同源 `/api/*` 代理访问执行环境；执行器和 benchmark 直接访问 `http://agent_environment:8080`，不依赖前端在线。后端不发布宿主机端口，原有 `http://localhost:8081/api/...` 脚本入口继续兼容。前端 `/healthz` 只检查静态服务；后端 `/api/health` 检查 Redis、MongoDB 与 checkpoint 存储，不要求执行器已经启动。
 
-当前 FileStore 依赖进程内锁和状态，`agent_environment` 必须保持单实例、单 worker。存储集合名、Redis key、API 格式及权限语义保持兼容；未携带进程身份的请求仍采用受信任管理端模型，详见 [进程与工作区文件权限](docs/process-permissions.md)。
+当前 `CheckpointStore` 依赖进程内锁和状态，`agent_environment` 必须保持单实例、单 worker。集合名、Redis key、API 格式及权限语义保持向前兼容；未携带进程身份的请求仍采用受信任管理端模型，详见 [进程、Checkpoint 与 Workspace 权限](docs/process-permissions.md)。
 
-从旧版迁移时，先构建镜像，再停止旧 `agent` 执行器和旧 Python WebUI，最后启动新服务；旧 WebUI 与新执行环境不能同时写工作区。若使用 dev 覆盖配置，以下每条 Compose 命令都应加上相同的 `-f` 参数。若曾手动设置 `WORKSPACE_API_URL=http://webui_py:8081`，应更新为 `http://agent_environment:8080`。
+从旧版迁移时，先构建镜像，再停止旧 `agent` 执行器和旧 Python WebUI，最后启动新服务。旧版全局工作区数据不会自动迁移为 checkpoint 树；如需保留其中的 Workflow 文件，请先导出并在新的检查点中重新导入。若使用 dev 覆盖配置，以下每条 Compose 命令都应加上相同的 `-f` 参数。若曾手动设置 `WORKSPACE_API_URL=http://webui_py:8081`，应更新为 `http://agent_environment:8080`。
 
 ```powershell
 docker compose build agent_runtime agent_environment webui
@@ -223,7 +227,7 @@ docker compose exec agent_runtime python main.py
 
 ```
 agent_runtime/      执行器：Workflow 校验、解析、执行与调度
-agent_environment/  执行环境：工作区、checkpoint、终端、进程与日志 API
+agent_environment/  执行环境：checkpoint 树、临时 workspace、终端、进程与日志 API
 tool_server/        工具注册与调用中心,任务状态、回调投递
 tool_provider/      实际执行工具的 Provider(QQ / Bilibili / 文档)
 webui/             FastAPI 页面服务与 API 代理(8081)

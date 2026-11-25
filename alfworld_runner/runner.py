@@ -18,11 +18,12 @@ def observation(episode_id, step, text, score, done, success, truncated=False,
     return message
 
 
-def run_episode(env, client, workflow_file_id, inputs, max_steps, action_timeout,
-                startup_timeout, include_commands, journal, episode_id=None):
+def run_episode(env, client, checkpoint_seq, workflow_file_id, inputs, max_steps,
+                action_timeout, startup_timeout, include_commands, journal, episode_id=None):
     episode_id = episode_id or uuid4().hex
     terminal_id = "alfworld-" + episode_id
     result = {"episode_id": episode_id, "terminal_id": terminal_id,
+              "checkpoint_seq": checkpoint_seq,
               "steps": 0, "success": False, "score": 0.0, "status": "error"}
     started = time.monotonic()
     last_message = None
@@ -30,7 +31,13 @@ def run_episode(env, client, workflow_file_id, inputs, max_steps, action_timeout
     try:
         observations, infos = env.reset()
         result["gamefile"] = infos.get("extra.gamefile", [None])[0]
-        client.start(workflow_file_id, terminal_id, inputs, startup_timeout)
+        creation = client.start(
+            checkpoint_seq, workflow_file_id, terminal_id, inputs, startup_timeout
+        )
+        if isinstance(creation, dict):
+            for key in ("process_id", "workspace_id", "checkpoint_seq"):
+                if creation.get(key) is not None:
+                    result[key] = creation[key]
         terminal_started = True
         last_message = observation(
             episode_id, 0, observations[0], 0, False, False,
@@ -88,7 +95,8 @@ def evaluate(env, games, client, args):
     metadata = {
         "versions": packages,
         "workflow_inputs": args.inputs,
-        "run_id": run_id, "workflow_file_id": args.workflow_file_id, "split": args.split,
+        "run_id": run_id, "checkpoint_seq": args.checkpoint_seq,
+        "workflow_file_id": args.workflow_file_id, "split": args.split,
         "seed": args.seed, "max_steps": args.max_steps, "episodes": args.episodes,
         "include_admissible_commands": args.admissible_commands,
         "game_files": games, "results": [],
@@ -100,8 +108,9 @@ def evaluate(env, games, client, args):
                 trace.write(json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n")
                 trace.flush()
             result = run_episode(
-                env, client, args.workflow_file_id, args.inputs, args.max_steps,
-                args.action_timeout, args.startup_timeout, args.admissible_commands, journal,
+                env, client, args.checkpoint_seq, args.workflow_file_id, args.inputs,
+                args.max_steps, args.action_timeout, args.startup_timeout,
+                args.admissible_commands, journal,
             )
         metadata["results"].append(result)
         print(json.dumps(result, ensure_ascii=False), flush=True)

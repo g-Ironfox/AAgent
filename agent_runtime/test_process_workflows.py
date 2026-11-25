@@ -80,6 +80,7 @@ class ProcessWorkflowTest(unittest.TestCase):
                 copy.deepcopy(self.documents[name]), {"runtime": {"read": 0, "write": 0}},
             )}),
             ("terminal_repository.append_terminal_output", {"side_effect": self.output}),
+            ("workspace_client.requests.post", {"return_value": MagicMock(ok=True)}),
         ]:
             patcher = patch(target, **kwargs)
             patcher.start()
@@ -171,19 +172,27 @@ class ProcessWorkflowTest(unittest.TestCase):
         self.assertFalse(any(key.startswith("workflow-context:") for key in self.public_redis.hashes))
 
     def test_webui_creation_and_terminal_input_cross_only_the_public_database(self):
+        content = json.dumps(document("Root", wait=True))
         store = MagicMock()
-        store.get_file.return_value = {
-            "file_id": "root-file", "name": "Root.flow",
-            "content": json.dumps(document("Root", wait=True)),
+        store.get_checkpoint.return_value = {
+            "seq": 1, "name": "base",
+            "files": [{"file_id": "root-file", "name": "Root.flow", "content": content}],
         }
+        store.get_checkpoint_file.return_value = {
+            "file_id": "root-file", "name": "Root.flow", "content": content,
+        }
+        store.create_workspace.return_value = {"workspace_id": "workspace-1"}
         router = create_processes_router(self.public_redis, store)
         create = next(route.endpoint for route in router.routes if route.path == "/api/processes")
         response = create(CreateProcessRequest(
+            checkpoint_seq=1,
             workflow_file_id="root-file", terminal_id="terminal-root", inputs={"text": "hello"},
         ))
-        self.assertEqual(response, {
-            "status": "queued", "terminal_id": "terminal-root", "workflow_name": "Root.flow",
-        })
+        self.assertEqual(response["status"], "queued")
+        self.assertEqual(response["terminal_id"], "terminal-root")
+        self.assertEqual(response["workflow_name"], "Root.flow")
+        self.assertEqual(response["workspace_id"], "workspace-1")
+        self.assertEqual(response["checkpoint_seq"], 1)
         self.assertEqual(self.redis.hgetall(r.PROCESSTABLE), {})
         self.assertEqual(len(self.public_redis.lists[r.EXTERNAL_EVENTS]), 1)
 
@@ -201,8 +210,12 @@ class ProcessWorkflowTest(unittest.TestCase):
         self.assertEqual(main.read_process(root["process_id"]).status, "blocked")
         self.assertIsNone(main.schedule_once(timeout=1))
         self.assertEqual(main.read_process(root["process_id"]).status, "ready")
-        self.drain()
+        with patch("workspace_client.finalize_process_workspace") as finalize:
+            self.drain()
         self.assertEqual(main.read_process(root["process_id"]).status, "completed")
+        finalize.assert_called_once()
+        self.assertEqual(finalize.call_args.args[0].process_id, root["process_id"])
+        self.assertTrue(finalize.call_args.args[0].is_root)
         self.assertEqual(self.terminal_session(root)["status"], "closed")
         self.assert_database_isolation()
 

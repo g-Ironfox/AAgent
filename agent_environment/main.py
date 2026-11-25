@@ -11,8 +11,8 @@ from pymongo import MongoClient
 from pymongo.collection import Collection
 from pymongo.errors import PyMongoError
 
-from file_store import FileStore, FileStoreUnavailableError
-from files import create_files_router
+from checkpoint_store import CheckpointStore, CheckpointStoreUnavailableError
+from files import create_checkpoint_admin_router, create_workspace_router
 from terminal import create_terminal_router
 from processes import create_processes_router
 from workflow_logs import create_workflow_logs_router
@@ -47,8 +47,11 @@ MONGO_DATABASE = env("MONGO_DATABASE", "agent")
 MONGO_TERMINAL_COLLECTION = env("MONGO_TERMINAL_COLLECTION", "terminal_messages")
 MONGO_WORKFLOW_LOG_COLLECTION = env("MONGO_WORKFLOW_LOG_COLLECTION", "workflow_logs")
 MONGO_PROCESS_LOG_COLLECTION = env("MONGO_PROCESS_LOG_COLLECTION", "process_logs")
-MONGO_FILE_EVENT_COLLECTION = env("MONGO_FILE_EVENT_COLLECTION", "workspace_file_events")
+MONGO_CHECKPOINT_COLLECTION = env("MONGO_CHECKPOINT_COLLECTION", "checkpoints")
+MONGO_WORKSPACE_COLLECTION = env("MONGO_WORKSPACE_COLLECTION", "workspaces")
 MONGO_WORKSPACE_FILE_COLLECTION = env("MONGO_WORKSPACE_FILE_COLLECTION", "workspace_files")
+WORKSPACE_RECONCILE_GRACE_SECONDS = int(env("WORKSPACE_RECONCILE_GRACE_SECONDS", "60"))
+WORKSPACE_RECONCILE_INTERVAL_SECONDS = int(env("WORKSPACE_RECONCILE_INTERVAL_SECONDS", "60"))
 
 redis_client = redis.Redis.from_url(
     f"redis://{REDIS_ADDRESS}/{REDIS_DB}",
@@ -81,17 +84,18 @@ database = mongo_client[MONGO_DATABASE]
 terminal_messages: Collection = database[MONGO_TERMINAL_COLLECTION]
 workflow_logs: Collection = database[MONGO_WORKFLOW_LOG_COLLECTION]
 process_logs: Collection = database[MONGO_PROCESS_LOG_COLLECTION]
-file_events: Collection = database[MONGO_FILE_EVENT_COLLECTION]
+checkpoints: Collection = database[MONGO_CHECKPOINT_COLLECTION]
+workspaces: Collection = database[MONGO_WORKSPACE_COLLECTION]
 workspace_files: Collection = database[MONGO_WORKSPACE_FILE_COLLECTION]
-file_store = FileStore(file_events, workspace_files)
+checkpoint_store = CheckpointStore(checkpoints, workspaces, workspace_files)
 
 app = FastAPI(title="AAgent Environment")
 
 
-@app.exception_handler(FileStoreUnavailableError)
-def file_store_unavailable(_, error: FileStoreUnavailableError):
-    logger.error("workspace file store unavailable: %s", error)
-    return JSONResponse(status_code=503, content={"error": "workspace file store unavailable"})
+@app.exception_handler(CheckpointStoreUnavailableError)
+def checkpoint_store_unavailable(_, error: CheckpointStoreUnavailableError):
+    logger.error("checkpoint store unavailable: %s", error)
+    return JSONResponse(status_code=503, content={"error": "checkpoint store unavailable"})
 
 
 @app.on_event("startup")
@@ -154,7 +158,11 @@ async def request_body_guard(request: Request, call_next):
     }
     body_limit = body_limits.get((request.method, request.url.path))
     if request.method in {"POST", "PUT"} and (
-        request.url.path == "/api/files" or request.url.path.startswith("/api/files/")
+        request.url.path.startswith("/api/checkpoints")
+        or (
+            request.url.path.startswith("/api/workspaces")
+            and "/files" in request.url.path
+        )
     ):
         body_limit = (MAX_FILE_BODY_BYTES, "文件请求体不能超过 128 MB")
     if body_limit:
@@ -175,18 +183,19 @@ def health():
         redis_client.ping()
         kernel_redis_client.ping()
         mongo_client.admin.command("ping")
-        file_store.revision
-    except (redis.RedisError, PyMongoError, FileStoreUnavailableError):
+        checkpoint_store.list_checkpoints(limit=1)
+    except (redis.RedisError, PyMongoError, CheckpointStoreUnavailableError):
         logger.exception("environment dependencies unavailable")
         return JSONResponse(status_code=503, content={"status": "unavailable"})
     return {"status": "ok"}
 
 
 app.include_router(create_terminal_router(redis_client, terminal_messages))
-app.include_router(create_processes_router(redis_client, file_store))
+app.include_router(create_processes_router(redis_client, checkpoint_store))
 app.include_router(create_workflow_logs_router(workflow_logs))
 app.include_router(create_process_logs_router(process_logs))
 app.include_router(create_scheduler_router(process_logs, redis_client))
+app.include_router(create_checkpoint_admin_router(checkpoint_store))
 
 
 def lookup_process(process_id: str):
@@ -194,5 +203,63 @@ def lookup_process(process_id: str):
     return None if raw is None else json.loads(raw)
 
 
-app.include_router(create_files_router(file_store, lookup_process))
+app.include_router(create_workspace_router(checkpoint_store, lookup_process))
+
+
+@app.on_event("startup")
+def reconcile_workspaces():
+    """Finalize workspaces whose root process is gone or already finished."""
+    reconcile_orphan_workspaces()
+    if WORKSPACE_RECONCILE_INTERVAL_SECONDS > 0:
+        import threading
+
+        def loop():
+            import time as _time
+            while True:
+                _time.sleep(WORKSPACE_RECONCILE_INTERVAL_SECONDS)
+                try:
+                    reconcile_orphan_workspaces()
+                except Exception:
+                    logger.exception("periodic workspace reconciliation failed")
+
+        threading.Thread(target=loop, name="workspace-reconciler", daemon=True).start()
+
+
+def reconcile_orphan_workspaces() -> None:
+    from datetime import datetime, timezone
+    if WORKSPACE_RECONCILE_GRACE_SECONDS < 0:
+        return
+    now = datetime.now(timezone.utc)
+    for workspace in checkpoint_store.list_workspaces():
+        try:
+            created_at = datetime.fromisoformat(workspace["created_at"])
+            if (now - created_at).total_seconds() < WORKSPACE_RECONCILE_GRACE_SECONDS:
+                continue
+            process = lookup_process(workspace["process_id"])
+            status = process.get("status") if process else "lost"
+            if status not in {"completed", "failed", "terminated", "killed", "lost"}:
+                # A crashed runtime may leave the kernel record running while
+                # its durable observation already reports a terminal state.
+                observation = process_logs.find_one(
+                    {"process_id": workspace["process_id"]},
+                    {"status": 1, "finished_at": 1},
+                )
+                observed = observation.get("status") if observation else None
+                if observation and observation.get("finished_at") and observed in {
+                    "completed", "failed", "terminated", "killed", "lost",
+                }:
+                    status = observed
+                else:
+                    continue
+            checkpoint_store.finalize_workspace(
+                workspace["workspace_id"], status=status
+            )
+            logger.info(
+                "finalized orphaned workspace %s as %s",
+                workspace["workspace_id"], status,
+            )
+        except Exception:
+            logger.exception(
+                "failed to reconcile workspace %s", workspace.get("workspace_id")
+            )
 

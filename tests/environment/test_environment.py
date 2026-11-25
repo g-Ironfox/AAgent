@@ -37,55 +37,95 @@ def wait_for(check, seconds=20):
 
 @unittest.skipUnless(os.getenv("ENVIRONMENT_INTEGRATION") == "1", "requires isolated acceptance stack")
 class EnvironmentIntegrationTest(unittest.TestCase):
-    def test_workspace_checkpoint_restore_and_revision_conflicts(self):
+    def test_checkpoint_editing_forking_and_file_revisions(self):
         name = "acceptance-" + uuid4().hex
-        status, file, _ = request(ENVIRONMENT, "/api/files", "POST", {"name": name, "content": "before"})
+        status, checkpoint, _ = request(ENVIRONMENT, "/api/checkpoints", "POST", {"name": name})
         self.assertEqual(status, 201)
-        path = "/api/files/" + file["file_id"]
-        status, checkpoint, _ = request(ENVIRONMENT, "/api/files/checkpoints", "POST", {"name": name})
-        self.assertEqual(status, 201)
-        status, updated, _ = request(ENVIRONMENT, path, "PUT", {"name": name, "content": "after", "revision": file["revision"]})
-        self.assertEqual(status, 200)
-        self.assertEqual(request(ENVIRONMENT, path, "PUT", {"name": name, "content": "stale", "revision": file["revision"]})[0], 409)
         seq = checkpoint["seq"]
-        self.assertEqual(request(ENVIRONMENT, f"/api/files/checkpoints/{seq}/restore", "POST")[0], 200)
-        status, restored, _ = request(ENVIRONMENT, path)
-        self.assertEqual(restored["content"], "before")
-        self.assertGreater(restored["revision"], updated["revision"])
-        self.assertEqual(request(ENVIRONMENT, "/api/files/checkpoints/tree")[0], 200)
-        self.assertEqual(request(ENVIRONMENT, path, headers={"X-AAgent-Process-ID": "unknown:invalid"})[0], 403)
-        self.assertEqual(request(ENVIRONMENT, path + "?revision=" + str(restored["revision"]), "DELETE")[0], 200)
+        status, file, _ = request(
+            ENVIRONMENT, f"/api/checkpoints/{seq}/files", "POST",
+            {"name": name, "content": "before"},
+        )
+        self.assertEqual(status, 201)
+        path = f"/api/checkpoints/{seq}/files/{file['file_id']}"
+        status, updated, _ = request(
+            ENVIRONMENT, path, "PUT", {"name": name, "content": "after", "revision": file["revision"]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(request(
+            ENVIRONMENT, path, "PUT", {"name": name, "content": "stale", "revision": file["revision"]}
+        )[0], 409)
+        status, fork, _ = request(
+            ENVIRONMENT, "/api/checkpoints", "POST", {"name": name + "-fork", "parent_seq": seq}
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(fork["parent_seq"], seq)
+        self.assertEqual(len(fork["files"]), 1)
+        status, diff, _ = request(ENVIRONMENT, f"/api/checkpoints/{fork['seq']}/diff")
+        self.assertEqual(status, 200)
+        self.assertEqual(diff["parent_seq"], seq)
+        self.assertEqual(request(ENVIRONMENT, "/api/checkpoints/tree")[0], 200)
+        self.assertEqual(request(
+            ENVIRONMENT, f"/api/checkpoints/{seq}", "DELETE"
+        )[0], 409)
+        self.assertEqual(request(
+            ENVIRONMENT, f"/api/checkpoints/{fork['seq']}", "DELETE"
+        )[0], 200)
 
-    def test_runtime_can_load_workspace_and_exchange_terminal_messages(self):
+    def test_runtime_loads_workspace_and_exchanges_terminal_messages(self):
         suffix = uuid4().hex
         examples = Path(os.getenv("EXAMPLES_DIR", "/examples"))
         child_name = "child-" + suffix + ".flow"
         child = json.loads((examples / "workflow-subprocess-child.flow").read_text(encoding="utf-8"))
-        status, _, _ = request(ENVIRONMENT, "/api/files", "POST", {"name": child_name, "content": json.dumps(child)})
-        self.assertEqual(status, 201)
         parent = (examples / "workflow-subprocess-terminal.flow").read_text(encoding="utf-8").replace("workflow-subprocess-child.flow", child_name)
-        status, root, _ = request(ENVIRONMENT, "/api/files", "POST", {"name": "parent-" + suffix + ".flow", "content": parent})
+        status, checkpoint, _ = request(ENVIRONMENT, "/api/checkpoints", "POST", {"name": "runtime-" + suffix})
+        self.assertEqual(status, 201)
+        seq = checkpoint["seq"]
+        status, _, _ = request(
+            ENVIRONMENT, f"/api/checkpoints/{seq}/files", "POST",
+            {"name": child_name, "content": json.dumps(child)},
+        )
+        self.assertEqual(status, 201)
+        status, root, _ = request(
+            ENVIRONMENT, f"/api/checkpoints/{seq}/files", "POST",
+            {"name": "parent-" + suffix + ".flow", "content": parent},
+        )
         self.assertEqual(status, 201)
         terminal = "terminal-" + suffix
-        self.assertEqual(request(ENVIRONMENT, "/api/processes", "POST", {"workflow_file_id": root["file_id"], "terminal_id": terminal})[0], 202)
+        status, created, _ = request(ENVIRONMENT, "/api/processes", "POST", {
+            "checkpoint_seq": seq,
+            "workflow_file_id": root["file_id"],
+            "terminal_id": terminal,
+        })
+        self.assertEqual(status, 202)
+        self.assertTrue(created["workspace_id"])
         wait_for(lambda: any(item.get("terminal_id") == terminal for item in request(ENVIRONMENT, "/api/terminal/sessions")[1]["sessions"]))
         self.assertEqual(request(ENVIRONMENT, "/api/terminal", "POST", {"terminal_id": terminal, "content": json.dumps({"name": "hello-" + suffix})})[0], 201)
         output = wait_for(lambda: any("hello-" + suffix in item.get("content", "") for item in request(ENVIRONMENT, "/api/terminal/output?terminal_id=" + terminal)[1].get("items", [])))
         self.assertTrue(output)
         self.assertEqual(request(ENVIRONMENT, "/api/scheduler")[0], 200)
+        # The root process finalizes its ephemeral workspace into a child checkpoint.
+        wait_for(lambda: any(
+            item["parent_seq"] == seq
+            for item in request(ENVIRONMENT, "/api/checkpoints/tree")[1]["items"]
+        ))
+        self.assertEqual(request(ENVIRONMENT, "/api/workspaces")[0], 200)
 
     @unittest.skipIf(os.getenv("WEBUI_OFFLINE") == "1", "frontend intentionally stopped")
     def test_webui_pages_proxy_and_business_errors(self):
         self.assertEqual(request(WEBUI, "/healthz")[0], 200)
         self.assertEqual(request(WEBUI, "/api/health")[0], 200)
-        self.assertEqual(request(WEBUI, "/api/files/")[0], 200)
+        self.assertEqual(request(WEBUI, "/api/checkpoints/")[0], 200)
         for path in ["/workspace", "/workspace/replay", "/logs", "/scheduler", "/terminal.html"]:
             status, body, headers = request(WEBUI, path)
             self.assertEqual(status, 200)
             self.assertEqual(headers["Cache-Control"], "no-store")
-        self.assertEqual(request(WEBUI, "/api/files/missing-file")[0], 404)
-        self.assertEqual(request(WEBUI, "/api/files", headers={"X-AAgent-Process-ID": "unknown:invalid"})[0], 403)
-        self.assertEqual(request(WEBUI, "/api/files")[1], request(ENVIRONMENT, "/api/files")[1])
+        self.assertEqual(request(WEBUI, "/api/checkpoints/999999")[0], 404)
+        self.assertEqual(request(
+            WEBUI, "/api/workspaces/missing/files",
+            headers={"X-AAgent-Process-ID": "unknown:invalid"},
+        )[0], 403)
+        self.assertEqual(request(WEBUI, "/api/checkpoints")[1], request(ENVIRONMENT, "/api/checkpoints")[1])
 
 
 if __name__ == "__main__":

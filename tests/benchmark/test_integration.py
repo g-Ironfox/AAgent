@@ -26,7 +26,7 @@ class StorageIntegrationTests(unittest.TestCase):
         self.parent.close()
 
     def create(self):
-        return self.store.create(JobConfig(workflow_file_id="flow").model_dump(), "test")
+        return self.store.create(JobConfig(checkpoint_seq=1, workflow_file_id="flow").model_dump(), "test")
 
     def test_concurrent_claim_only_has_one_owner(self):
         job = self.create()
@@ -90,13 +90,21 @@ class FullStackTests(unittest.TestCase):
 
     def test_webui_queue_worker_runtime_and_mongo(self):
         runtime = os.environ["AAGENT_API_URL"]
-        response = requests.post(runtime + "/api/files", json={"name": "benchmark-look-" + uuid4().hex[:8] + ".flow",
-            "content": Path("/examples/alfworld-look.flow").read_text()}, timeout=15)
+        checkpoint = requests.post(runtime + "/api/checkpoints", json={
+            "name": "benchmark-" + uuid4().hex[:8]}, timeout=15)
+        checkpoint.raise_for_status()
+        checkpoint_seq = checkpoint.json()["seq"]
+        response = requests.post(
+            f"{runtime}/api/checkpoints/{checkpoint_seq}/files",
+            json={"name": "benchmark-look-" + uuid4().hex[:8] + ".flow",
+                  "content": Path("/examples/alfworld-look.flow").read_text()}, timeout=15)
         response.raise_for_status()
         workflow = response.json()["file_id"]
         options = self.request("GET", "/api/options")
         self.assertIn(workflow, [item["file_id"] for item in options["workflows"]])
-        created = self.request("POST", "/api/jobs", json={"workflow_file_id": workflow,
+        created = self.request("POST", "/api/jobs", json={
+            "checkpoint_seq": checkpoint_seq,
+            "workflow_file_id": workflow,
             "name": "Real ALFWorld acceptance", "episodes": 2, "max_steps": 2,
             "action_timeout": 20, "startup_timeout": 20})
         self.assertIn(created["status"], ("queued", "running"))
@@ -151,13 +159,19 @@ class FullStackTests(unittest.TestCase):
 
     def test_single_container_runs_two_jobs_and_queues_excess(self):
         runtime = os.environ["AAGENT_API_URL"]
-        response = requests.post(runtime + "/api/files", json={
-            "name": "parallel-look-" + uuid4().hex[:8] + ".flow",
-            "content": Path("/examples/alfworld-look.flow").read_text()}, timeout=15)
+        checkpoint = requests.post(runtime + "/api/checkpoints", json={
+            "name": "parallel-" + uuid4().hex[:8]}, timeout=15)
+        checkpoint.raise_for_status()
+        checkpoint_seq = checkpoint.json()["seq"]
+        response = requests.post(
+            f"{runtime}/api/checkpoints/{checkpoint_seq}/files", json={
+                "name": "parallel-look-" + uuid4().hex[:8] + ".flow",
+                "content": Path("/examples/alfworld-look.flow").read_text()}, timeout=15)
         response.raise_for_status()
         workflow = response.json()["file_id"]
         created = [self.request("POST", "/api/jobs", json={
-            "workflow_file_id": workflow, "name": "Concurrent test " + str(index),
+            "checkpoint_seq": checkpoint_seq, "workflow_file_id": workflow,
+            "name": "Concurrent test " + str(index),
             "episodes": 1, "max_steps": 8, "seed": 42,
             "action_timeout": 20, "startup_timeout": 20}) for index in range(3)]
         ids = [job["job_id"] for job in created]
@@ -214,12 +228,21 @@ class FullStackTests(unittest.TestCase):
         print("CONCURRENT_JOBS=" + ",".join(ids), flush=True)
 
     def test_validation_and_static_assets(self):
-        for body in ({"workflow_file_id": "missing", "episodes": 0},
-                     {"workflow_file_id": "missing", "action_timeout": 0}):
+        for body in ({"checkpoint_seq": 1, "workflow_file_id": "missing", "episodes": 0},
+                     {"checkpoint_seq": 1, "workflow_file_id": "missing", "action_timeout": 0}):
             response = requests.post(self.base + "/api/jobs", json=body, timeout=10)
             self.assertEqual(response.status_code, 422)
-        response = requests.post(self.base + "/api/jobs", json={"workflow_file_id": "missing"}, timeout=10)
+        runtime = os.environ["AAGENT_API_URL"]
+        checkpoint = requests.post(runtime + "/api/checkpoints", json={
+            "name": "validation-" + uuid4().hex[:8]}, timeout=10)
+        checkpoint.raise_for_status()
+        response = requests.post(self.base + "/api/jobs", json={
+            "checkpoint_seq": checkpoint.json()["seq"], "workflow_file_id": "missing",
+        }, timeout=10)
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(requests.get(self.base + "/api/jobs/missing", timeout=10).status_code, 404)
+        options = self.request("GET", "/api/options")
+        self.assertTrue(any(item["seq"] == checkpoint.json()["seq"] for item in options["checkpoints"]))
         self.assertEqual(requests.get(self.base + "/api/jobs/missing", timeout=10).status_code, 404)
         response = requests.get(self.base, timeout=10)
         self.assertEqual(response.status_code, 200)

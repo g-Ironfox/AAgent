@@ -20,13 +20,36 @@ log = logging.getLogger("benchmark_webui")
 STATIC = Path(__file__).with_name("static")
 
 
-def create_app(store=None, upstream=None):
+def create_app(store=None, upstream=None, upstream_checkpoints=None):
+    api_url = os.getenv("AAGENT_API_URL", "http://agent_environment:8080").rstrip("/")
+
+    def checkpoints():
+        try:
+            if upstream_checkpoints:
+                return upstream_checkpoints()
+            items, before = [], None
+            while True:
+                params = {"limit": 100}
+                if before is not None:
+                    params["before_seq"] = before
+                response = requests.get(api_url + "/api/checkpoints", params=params, timeout=10)
+                response.raise_for_status()
+                page = response.json()
+                items.extend(page.get("items", []))
+                if not page.get("has_more"):
+                    return {"items": items}
+                before = page.get("next_before_seq")
+                if before is None:
+                    return {"items": items}
+        except (requests.RequestException, ValueError) as error:
+            log.warning("Checkpoint options unavailable: %s", error)
+            raise HTTPException(503, "Cannot load Checkpoints from agent_environment") from error
+
     def workflows():
         try:
             if upstream:
                 return upstream()
-            response = requests.get(os.getenv("AAGENT_API_URL", "http://agent_environment:8080").rstrip("/")
-                                    + "/api/processes/workflow-options", timeout=10)
+            response = requests.get(api_url + "/api/processes/workflow-options", timeout=10)
             response.raise_for_status()
             return response.json()
         except (requests.RequestException, ValueError) as error:
@@ -93,14 +116,23 @@ def create_app(store=None, upstream=None):
         workers = [public(item) for item in backend.workers.find({}, {"_id": 0}).sort("last_seen", -1).limit(50)]
         for worker in workers:
             worker["online"] = not worker.get("stopped_at") and (now() - worker["last_seen"]).total_seconds() < 30
-        return {"workflows": workflows().get("items", []), "workers": workers}
+        return {
+            "checkpoints": checkpoints().get("items", []),
+            "workflows": workflows().get("items", []),
+            "workers": workers,
+        }
 
     @app.post("/api/jobs", status_code=202)
     def publish(config: JobConfig, request: Request):
+        checkpoint_choices = checkpoints().get("items", [])
+        if not any(item["seq"] == config.checkpoint_seq for item in checkpoint_choices):
+            raise HTTPException(400, "Select an existing source Checkpoint")
         choices = workflows().get("items", [])
-        choice = next((item for item in choices if item["file_id"] == config.workflow_file_id), None)
+        choice = next((item for item in choices
+                       if item["file_id"] == config.workflow_file_id
+                       and item.get("checkpoint_seq") == config.checkpoint_seq), None)
         if choice is None:
-            raise HTTPException(400, "Select an existing Workflow file")
+            raise HTTPException(400, "Select a Workflow from the selected Checkpoint")
         backend = db(request)
         job = backend.create(config.model_dump(), choice.get("workflow_name") or choice.get("name"))
         try:

@@ -84,7 +84,7 @@ class RuntimeToolTest(unittest.TestCase):
 
     @patch.dict('os.environ', {'WORKSPACE_API_URL': 'http://workspace.test/'})
     def test_actual_dispatch_returns_unchanged_and_sends_acl_identity(self):
-        token = current_workflow_process.set(WorkflowProcess(process_id='probe-process', process_type='workflow', status='running', _workspace_token='probe-token'))
+        token = current_workflow_process.set(WorkflowProcess(process_id='probe-process', process_type='workflow', status='running', workspace_id='workspace-1', _workspace_token='probe-token'))
         try:
             with patch.object(self.workspace.requests, 'request', return_value=self.response(self.current)) as request:
                 result = self.invoke(self.current['content'])
@@ -94,8 +94,12 @@ class RuntimeToolTest(unittest.TestCase):
         self.assertEqual(result['revision'], 7)
         self.assertEqual(result['error'], '')
         self.assertEqual(json.loads(result['content']), self.document)
-        request.assert_called_once_with('GET', 'http://workspace.test/api/files/main%2Fid',
-                                       timeout=(3, 15), headers={'X-AAgent-Process-ID': 'probe-process:probe-token'})
+        request.assert_called_once_with(
+            'GET',
+            'http://workspace.test/api/workspaces/workspace-1/files/main%2Fid',
+            timeout=(3, 15),
+            headers={'X-AAgent-Process-ID': 'probe-process:probe-token'},
+        )
 
     def test_actual_dispatch_accepts_fenced_candidate_and_preserves_literal_content(self):
         candidate = copy.deepcopy(self.document)
@@ -137,8 +141,8 @@ class RuntimeToolTest(unittest.TestCase):
                 {'file_id': 'main/id', 'stable_file_id': 'stable/id', 'checkpoint_seq': 0}, preserve_result=True)
         self.assertEqual(result, {'versions': []})
         self.assertEqual([call.args[:2] for call in request.call_args_list], [
-            ('GET', 'http://workspace.test/api/files/main%2Fid'),
-            ('GET', 'http://workspace.test/api/files/stable%2Fid')])
+            ('GET', 'http://workspace.test/api/workspaces/workspace-1/files/main%2Fid'),
+            ('GET', 'http://workspace.test/api/workspaces/workspace-1/files/stable%2Fid')])
 
     def test_registered_recovery_tool_does_not_mask_a_missing_main(self):
         with patch.object(self.workspace.requests, 'request', return_value=self.response({'error': 'missing'}, 404)) as request:

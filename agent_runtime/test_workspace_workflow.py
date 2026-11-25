@@ -31,14 +31,21 @@ def echo_workflow():
 
 class WorkspaceWorkflowTest(unittest.TestCase):
     def setUp(self):
-        token = current_workflow_process.set(None)
-        self.addCleanup(current_workflow_process.reset, token)
+        process = WorkflowProcess(
+            process_id="p1", process_type="workflow", status="running",
+            workspace_id="workspace-1", _workspace_token="secret",
+        )
+        self.process_token = current_workflow_process.set(process)
+        self.addCleanup(current_workflow_process.reset, self.process_token)
         env = patch.dict("os.environ", {"WORKSPACE_API_URL": "http://workspace.test/"})
         env.start()
         self.addCleanup(env.stop)
         read = patch("workflow_parser.requests.get")
         self.read = read.start()
         self.addCleanup(read.stop)
+
+    def identity(self):
+        return {"X-AAgent-Process-ID": "p1:secret"}
 
     def response(self, payload, status=200):
         response = Mock(status_code=status)
@@ -64,8 +71,14 @@ class WorkspaceWorkflowTest(unittest.TestCase):
             "runtime": {"read": 0, "write": 0}, "required": {"read": 0, "write": 0},
         })
         self.assertEqual(self.read.call_args_list, [
-            call("http://workspace.test/api/files", headers={}, timeout=(3, 15)),
-            call("http://workspace.test/api/files/child-id", headers={}, timeout=(3, 15)),
+            call(
+                "http://workspace.test/api/workspaces/workspace-1/files",
+                headers=self.identity(), timeout=(3, 15),
+            ),
+            call(
+                "http://workspace.test/api/workspaces/workspace-1/files/child-id",
+                headers=self.identity(), timeout=(3, 15),
+            ),
         ])
 
     def test_updates_and_checkpoint_restores_are_loaded_each_time(self):
@@ -127,11 +140,16 @@ class WorkspaceWorkflowTest(unittest.TestCase):
         self.read.side_effect = [self.listing("child/id with space"),
                                  self.response({"content": "{}"})]
         _read_workspace_workflow_record_by_name("Child.flow")
-        self.assertEqual(self.read.call_args.args[0],
-                         "http://workspace.test/api/files/child%2Fid%20with%20space")
+        self.assertEqual(
+            self.read.call_args.args[0],
+            "http://workspace.test/api/workspaces/workspace-1/files/child%2Fid%20with%20space",
+        )
 
     def test_permission_aware_reader_forwards_process_credential_and_metadata(self):
-        token = current_workflow_process.set(WorkflowProcess(process_id="p1", process_type="workflow", status="running", _workspace_token="secret"))
+        token = current_workflow_process.set(WorkflowProcess(
+            process_id="p2", process_type="workflow", status="running",
+            workspace_id="workspace-2", _workspace_token="secret-2",
+        ))
         self.addCleanup(current_workflow_process.reset, token)
         workflow = echo_workflow()
         permissions = {"runtime": {"read": 4, "write": 2},
@@ -143,7 +161,9 @@ class WorkspaceWorkflowTest(unittest.TestCase):
         self.assertEqual(loaded, workflow)
         self.assertEqual(loaded_permissions, permissions)
         for request in self.read.call_args_list:
-            self.assertEqual(request.kwargs["headers"], {"X-AAgent-Process-ID": "p1:secret"})
+            self.assertEqual(
+                request.kwargs["headers"], {"X-AAgent-Process-ID": "p2:secret-2"}
+            )
 
 
 if __name__ == "__main__":

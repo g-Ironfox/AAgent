@@ -20,12 +20,18 @@ def _request(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         process = current_workflow_process.get()
     except ImportError:
         process = None
-    if process:
-        headers["X-AAgent-Process-ID"] = f"{process.process_id}:{process._workspace_token}"
+    if process is None or not process.workspace_id:
+        raise RuntimeError("workspace tools require a running workflow process")
+    headers["X-AAgent-Process-ID"] = f"{process.process_id}:{process._workspace_token}"
+    workspace_url = f"{base_url}/api/workspaces/{quote(process.workspace_id, safe='')}"
+    if path.startswith("/checkpoints"):
+        url = workspace_url + path
+    else:
+        url = workspace_url + "/files" + path
     try:
         response = requests.request(
             method,
-            f"{base_url}/api/files{path}",
+            url,
             timeout=(3, 15),
             headers=headers,
             **kwargs,
@@ -42,7 +48,7 @@ def _request(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         if response.status_code == 409:
             raise ValueError(f"workspace file revision conflict; read the file again: {detail}")
         if response.status_code == 404:
-            resource = "checkpoint" if path.startswith("/checkpoints/") else "file"
+            resource = "checkpoint" if path.startswith("/checkpoints") else "file"
             raise ValueError(f"workspace {resource} not found: {detail}")
         raise RuntimeError(f"workspace request failed with HTTP {response.status_code}: {detail}")
     if not isinstance(payload, dict):
@@ -156,13 +162,12 @@ def delete_workspace_file(file_id: str, revision: int) -> dict[str, Any]:
 
 
 @tool(
-    "分页列出工作区 checkpoint，可按文件筛选；使用 next_before_seq 获取下一页",
+    "列出当前 workspace 分支上的 checkpoint",
     {
         "type": "object",
         "properties": {
             "before_seq": {"type": "integer", "minimum": 1},
             "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50},
-            "file_id": {"type": "string"},
         },
         "additionalProperties": False,
     },
@@ -171,20 +176,16 @@ def delete_workspace_file(file_id: str, revision: int) -> dict[str, Any]:
         "type": "object",
         "properties": {
             "items": {"type": "array", "items": {"type": "object"}},
-            "has_more": {"type": "boolean"},
-            "next_before_seq": {"type": ["integer", "null"]},
         },
-        "required": ["items", "has_more", "next_before_seq"],
+        "required": ["items"],
     },
 )
 def list_workspace_checkpoints(
-    before_seq: int | None = None, limit: int = 50, file_id: str | None = None
+    before_seq: int | None = None, limit: int = 50
 ) -> dict[str, Any]:
     params: dict[str, Any] = {"limit": limit}
     if before_seq is not None:
         params["before_seq"] = before_seq
-    if file_id is not None:
-        params["file_id"] = file_id
     return _request("GET", "/checkpoints", params=params)
 
 
@@ -235,7 +236,9 @@ def get_parent_workspace_checkpoint(seq: int | str | None = None) -> dict[str, A
         return {"seq": 0, "parent_seq": None}
     for checkpoint in tree["items"]:
         if checkpoint["seq"] == seq:
-            return {"seq": seq, "parent_seq": checkpoint["data"]["parent_seq"] or 0}
+            data = checkpoint.get("data") or {}
+            parent_seq = checkpoint.get("parent_seq", data.get("parent_seq"))
+            return {"seq": seq, "parent_seq": parent_seq or 0}
     raise ValueError(f"workspace checkpoint not found: {seq}")
 
 

@@ -29,10 +29,11 @@ class TerminalClientTest(unittest.TestCase):
             {"status": "queued"}, {"sessions": []},
             {"sessions": [{"terminal_id": "terminal", "status": "open"}]},
         ]
-        self.client.start("file-id", "terminal", {"task": "test"}, 1)
+        self.client.start(1, "file-id", "terminal", {"task": "test"}, 1)
         self.assertIsNone(self.client.cursor)
         self.assertEqual(self.client.request.call_args_list[0].kwargs["json"], {
-            "workflow_file_id": "file-id", "terminal_id": "terminal", "inputs": {"task": "test"},
+            "checkpoint_seq": 1, "workflow_file_id": "file-id",
+            "terminal_id": "terminal", "inputs": {"task": "test"},
         })
         self.assertEqual(self.client.request.call_count, 3)
 
@@ -41,7 +42,7 @@ class TerminalClientTest(unittest.TestCase):
             "terminal_id": "terminal", "status": "closed", "workflow_status": "failed",
         }]}]
         with self.assertRaisesRegex(RuntimeError, "closed during startup"):
-            self.client.start("file-id", "terminal", {}, 1)
+            self.client.start(1, "file-id", "terminal", {}, 1)
 
     def test_action_skips_debug_output_and_does_not_skip_the_rest_of_a_page(self):
         self.client.request.side_effect = [
@@ -123,13 +124,20 @@ class RunnerTest(unittest.TestCase):
         self.trace = []
 
     def run_episode(self, **kwargs):
-        return run_episode(self.env, self.client, "file", {}, kwargs.get("max_steps", 2),
-                           1, 1, kwargs.get("include_commands", False), self.trace.append, "episode")
+        return run_episode(self.env, self.client, 1, "file", {},
+                           kwargs.get("max_steps", 2), 1, 1,
+                           kwargs.get("include_commands", False), self.trace.append, "episode")
 
     def test_success_is_based_on_won_and_final_observation_is_sent(self):
+        self.client.start.return_value = {
+            "process_id": "process-1", "workspace_id": "workspace-1", "checkpoint_seq": 1,
+        }
         result = self.run_episode()
         self.assertEqual(result["status"], "success")
         self.assertTrue(result["success"])
+        self.assertEqual(result["process_id"], "process-1")
+        self.assertEqual(result["workspace_id"], "workspace-1")
+        self.assertEqual(result["checkpoint_seq"], 1)
         self.assertEqual(result["steps"], 1)
         self.client.finish.assert_called_once_with("alfworld-episode", 1)
         self.env.step.assert_called_once_with(["look"])
@@ -183,9 +191,9 @@ class RunnerTest(unittest.TestCase):
     def test_evaluation_records_error_and_stops_instead_of_masking_it(self):
         self.client.action.side_effect = TimeoutError("no action")
         with tempfile.TemporaryDirectory() as directory:
-            args = SimpleNamespace(episodes=2, workflow_file_id="file", inputs={}, split="valid_unseen",
-                                   max_steps=2, seed=42, action_timeout=1, startup_timeout=1,
-                                   admissible_commands=False, results_dir=directory)
+            args = SimpleNamespace(episodes=2, checkpoint_seq=5, workflow_file_id="file", inputs={},
+                                   split="valid_unseen", max_steps=2, seed=42, action_timeout=1,
+                                   startup_timeout=1, admissible_commands=False, results_dir=directory)
             code = evaluate(self.env, ["a", "b"], self.client, args)
             run_dir = next(Path(directory).iterdir())
             summary = json.loads((run_dir / "summary.json").read_text())

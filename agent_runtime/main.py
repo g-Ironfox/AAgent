@@ -138,6 +138,9 @@ def handle_external_event(client, raw_event: str) -> None:
                 event["workflow_name"],
                 event["terminal_id"],
                 event.get("workflow_permissions"),
+                process_id=event.get("process_id"),
+                workspace_id=event.get("workspace_id"),
+                checkpoint_seq=event.get("checkpoint_seq"),
             )
             create_process(process)
             return
@@ -291,6 +294,9 @@ def terminate_process(process_id: str) -> Process:
             _cleanup_process_contexts(process)
         _sync_process_observability(process)
     process = read_process(process_id)
+    if process.is_root and process.status in TERMINAL_STATUSES:
+        from workspace_client import finalize_process_workspace
+        finalize_process_workspace(process)
     _sync_related_process_logs(process.parent_process_id)
     return process
 
@@ -301,7 +307,11 @@ def kill_process(process_id: str) -> Process:
         if process.process_type == 'workflow':
             _cleanup_process_contexts(process)
         _sync_process_observability(process)
-    return read_process(process_id)
+    process = read_process(process_id)
+    if process.is_root and process.status in TERMINAL_STATUSES:
+        from workspace_client import finalize_process_workspace
+        finalize_process_workspace(process)
+    return process
 
 
 def _resume_subprocess(process: WorkflowProcess, workflow_map: list[dict]) -> None:
@@ -604,6 +614,9 @@ def Executor(process_id: str) -> Process:
     if committed.status in TERMINAL_STATUSES:
         # Include Contexts created by an in-flight node after cancellation.
         _cleanup_process_contexts(process)
+    if committed.is_root and committed.status in TERMINAL_STATUSES:
+        from workspace_client import finalize_process_workspace
+        finalize_process_workspace(committed)
     if committed.execution_id == process.execution_id and committed.status == process.status:
         _sync_process_observability(committed)
         _sync_related_process_logs(

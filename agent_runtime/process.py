@@ -39,6 +39,8 @@ class Process:
     error: str | None = None
     permissions: dict = field(default_factory=dict)
     _workspace_token: str | None = None
+    workspace_id: str | None = None
+    checkpoint_seq: int | None = None
     execution_timeout_ms: int | None = None
     execution_id: str | None = None
     call_stack: list[str] = field(default_factory=list)

@@ -21,7 +21,9 @@ from install_alfworld_workflows import install_bundle
 class AlfworldBundleTest(unittest.TestCase):
     # Reuse the workspace API/permission harness, without inheriting its tests.
     lookup = support.RestrictedWorkflowTest.lookup
-    endpoint = support.RestrictedWorkflowTest.endpoint
+    finalize_workspace = support.RestrictedWorkflowTest.finalize_workspace
+    checkpoint_endpoint = support.RestrictedWorkflowTest.checkpoint_endpoint
+    workspace_endpoint = support.RestrictedWorkflowTest.workspace_endpoint
     unwrap = support.RestrictedWorkflowTest.unwrap
     admin_api = support.RestrictedWorkflowTest.admin_api
     identity = support.RestrictedWorkflowTest.identity
@@ -31,6 +33,8 @@ class AlfworldBundleTest(unittest.TestCase):
     read_workflow = support.RestrictedWorkflowTest.read_workflow
     drain = support.RestrictedWorkflowTest.drain
     record = support.RestrictedWorkflowTest.record
+    checkpoint_file = support.RestrictedWorkflowTest.checkpoint_file
+    final_file = support.RestrictedWorkflowTest.final_file
     send = support.process_support.ProcessWorkflowTest.send
 
     def setUp(self):
@@ -43,10 +47,40 @@ class AlfworldBundleTest(unittest.TestCase):
         self.addCleanup(slice_patcher.stop)
 
     def start(self, terminal="alfworld-test"):
-        file = self.store.get_file(self.by_role["bootstrap"]["file_id"])
-        process = build_workflow_process(json.loads(file["content"]), {}, file["file_id"], file["name"],
-                                         terminal, file["permissions"])
+        from uuid import uuid4
+
+        checkpoint_seq = self.current_checkpoint
+        file = self.store.get_checkpoint_file(
+            checkpoint_seq, self.by_role["bootstrap"]["file_id"]
+        )
+        process_id = uuid4().hex
+        workspace = self.store.create_workspace(
+            checkpoint_seq, process_id=process_id, workflow_name=file["name"]
+        )
+        process = build_workflow_process(
+            json.loads(file["content"]), {}, file["file_id"], file["name"],
+            terminal, file["permissions"],
+            process_id=process_id,
+            workspace_id=workspace["workspace_id"],
+            checkpoint_seq=checkpoint_seq,
+        )
         return main.create_process(process).to_record()
+
+    def root_identity(self, root):
+        saved = self.lookup(root["process_id"])
+        return f"{saved['process_id']}:{saved['_workspace_token']}", saved["workspace_id"]
+
+    def workspace_files(self, root):
+        identity, workspace_id = self.root_identity(root)
+        return self.unwrap(self.workspace_endpoint(
+            "/api/workspaces/{workspace_id}/files"
+        )(workspace_id, identity))["items"]
+
+    def workspace_file(self, root, file_id):
+        identity, workspace_id = self.root_identity(root)
+        return self.unwrap(self.workspace_endpoint(
+            "/api/workspaces/{workspace_id}/files/{file_id}"
+        )(workspace_id, file_id, identity))
 
     def observe(self, root, step, *, done=False, success=False, reason=None):
         observation = {"type": "observation", "episode_id": root["terminal_id"], "step": step,
@@ -96,19 +130,19 @@ class AlfworldBundleTest(unittest.TestCase):
                     self.assertFalse(any(n["type"] in ("read_terminal_queue", "output_to_terminal") for n in item["content"]["nodes"]))
             else:
                 self.assertEqual(content, item["content"])
-            installed = self.store.get_file(self.by_role[item["role"]]["file_id"])
+            installed = self.checkpoint_file(self.by_role[item["role"]]["file_id"])
             self.assertEqual(installed["permissions"], item["permissions"])
             self.assertNotIn("REPLACE_WITH_", installed["content"])
             self.assertNotIn("UNBOUND_", installed["content"])
-        self.assertEqual(self.store.get_file(self.by_role["main"]["file_id"])["content"],
-                         self.store.get_file(self.by_role["stable"]["file_id"])["content"])
+        self.assertEqual(self.checkpoint_file(self.by_role["main"]["file_id"])["content"],
+                         self.checkpoint_file(self.by_role["stable"]["file_id"])["content"])
         with self.assertRaisesRegex(ValueError, "will not be overwritten"):
             install_bundle(self.admin_api, "test-model")
 
     def test_terminal_roundtrip_retains_reasoning_records_real_outcome_and_learns(self):
         llm = Mock(side_effect=[("look", "search first", []), ("clean apple 1 with sinkbasin 1", "wash it", []),
                                 ("# ALFWorld experience\nUse sinkbasin to clean.", "", [])])
-        writes_before = {role: self.store.get_file(self.by_role[role]["file_id"])["content"]
+        writes_before = {role: self.checkpoint_file(self.by_role[role]["file_id"])["content"]
                          for role in ("main", "stable", "bootstrap", "iterator")}
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
             root = self.start()
@@ -119,8 +153,8 @@ class AlfworldBundleTest(unittest.TestCase):
             self.assertEqual(self.lookup(root["process_id"])["status"], "blocked")
             self.observe(root, 1)
             # Result/attempt history is already durable while awaiting the next observation.
-            progress = next(f for f in self.store.list_files() if "-run-" in f["name"])
-            progress = json.loads(self.store.get_file(progress["file_id"])["content"])
+            progress = next(f for f in self.workspace_files(root) if "-run-" in f["name"])
+            progress = json.loads(self.workspace_file(root, progress["file_id"])["content"])
             self.assertEqual(len(progress["events"]), 4)
             final_observation, _ = self.observe(root, 2, done=True, success=True, reason="success")
         saved, record = self.record(root)
@@ -146,7 +180,7 @@ class AlfworldBundleTest(unittest.TestCase):
         for call in self.output.call_args_list:
             self.assertEqual(call.kwargs["terminal_id"], root["terminal_id"])
         for role, content in writes_before.items():
-            self.assertEqual(self.store.get_file(self.by_role[role]["file_id"])["content"], content)
+            self.assertEqual(self.final_file(self.by_role[role]["file_id"])["content"], content)
         writes = [(name, args["file_id"]) for name, tool, args in self.executed if tool == "workspace.update_file"]
         self.assertTrue(any(name.endswith("-iterator.flow") and target == self.by_role["experience"]["file_id"] for name, target in writes))
         self.assertFalse(any(name.endswith("-main.flow") for name, _ in writes))
@@ -190,8 +224,8 @@ class AlfworldBundleTest(unittest.TestCase):
         self.assertEqual(llm.call_args_list[1].args[0], llm.call_args_list[2].args[0])
         self.assertEqual([a["step"] for a in self.actions()], [0, 1])
         self.assertIn("broken current", task["error"])
-        self.assertEqual(self.store.get_file(self.by_role["main"]["file_id"])["content"],
-                         self.store.get_file(self.by_role["stable"]["file_id"])["content"])
+        self.assertEqual(self.final_file(self.by_role["main"]["file_id"])["content"],
+                         self.final_file(self.by_role["stable"]["file_id"])["content"])
 
     def test_stable_failure_stops_and_reports_error_without_duplicate_attempt(self):
         llm = Mock(side_effect=[RuntimeError("provider failed at stable"), ("# failure evidence only", "", [])])
@@ -219,7 +253,7 @@ class AlfworldBundleTest(unittest.TestCase):
         saved, record = self.record(root)
         self.assertEqual(record["iterator_status"], "failed")
         self.assertTrue(json.loads(saved["result"]["result"])["success"])
-        self.assertEqual(self.store.get_file(self.by_role["experience"]["file_id"])["content"], INITIAL_EXPERIENCE)
+        self.assertEqual(self.final_file(self.by_role["experience"]["file_id"])["content"], INITIAL_EXPERIENCE)
 
     def test_long_episode_records_deltas_once_and_stays_under_file_limit(self):
         turns = 12
@@ -237,7 +271,7 @@ class AlfworldBundleTest(unittest.TestCase):
         self.assertEqual([e["reasoning"] for e in events if e["type"] == "turn"], reasoning)
         self.assertTrue(all("history" not in e and "outcome" not in e for e in events))
         # Read the actual file payload, including workspace metadata, not a size estimate.
-        content = self.store.get_file(saved["result"]["record_file_id"])["content"]
+        content = self.final_file(saved["result"]["record_file_id"])["content"]
         self.assertLess(len(content), 150_000)
         self.assertNotIn("workspace_changes", record)
         for step in range(turns):

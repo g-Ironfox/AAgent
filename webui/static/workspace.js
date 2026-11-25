@@ -1,20 +1,22 @@
 import {
-  createFile,
   createCheckpoint,
-  deleteFile,
+  createCheckpointFile,
+  deleteCheckpointFile,
+  fetchCheckpointFile,
+  fetchCheckpointFiles,
   fetchCheckpoints,
-  fetchFile,
-  fetchFiles,
-  restoreCheckpoint,
-  updateFile,
-  updateFilePin,
+  updateCheckpointFile,
+  updateCheckpointFilePin,
 } from './file-api.js';
 import { parseWorkflowFile } from './workflow-file.mjs';
 import { createWorkflowPanel } from './workspace-workflow.js';
 
-const state = { view: 'text', items: [], current: null, saved: null, mode: 'preview', busy: false };
+const state = {
+  view: 'text', items: [], current: null, saved: null, mode: 'preview', busy: false,
+  checkpoints: [], checkpointSeq: null,
+};
 const el = Object.fromEntries([
-  'createButton', 'checkpointButton', 'restoreButton', 'searchInput', 'fileList', 'fileCount', 'name', 'fileName',
+  'createButton', 'checkpointButton', 'restoreButton', 'checkpointSelect', 'searchInput', 'fileList', 'fileCount', 'name', 'fileName',
   'fileContent', 'filePreview', 'fileEmpty', 'fileId', 'updatedAt',
   'runtimeRead', 'runtimeWrite', 'requiredRead', 'requiredWrite',
   'checkpointRead', 'checkpointCreate', 'checkpointRestore',
@@ -69,9 +71,10 @@ function updateControls() {
     el.checkpointRead, el.checkpointCreate, el.checkpointRestore]) {
     input.disabled = !active || busy || state.mode !== 'edit';
   }
-  el.createButton.disabled = busy;
+  el.createButton.disabled = busy || state.checkpointSeq === null;
   el.checkpointButton.disabled = busy;
-  el.restoreButton.disabled = busy;
+  el.restoreButton.disabled = busy || state.checkpointSeq === null;
+  el.checkpointSelect.disabled = busy || state.mode === 'edit';
   el.pinButton.disabled = !active || busy || state.mode === 'edit';
   el.pinButton.textContent = state.current && state.current.pinned ? '已钉住' : '钉住';
   el.pinButton.setAttribute('aria-pressed', String(Boolean(state.current && state.current.pinned)));
@@ -130,6 +133,88 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { hour12: false });
 }
 
+function clearEditor() {
+  state.current = null;
+  state.saved = null;
+  state.mode = 'preview';
+  el.name.value = '';
+  el.fileContent.value = '';
+  el.filePreview.textContent = '';
+  el.fileId.textContent = '';
+  el.updatedAt.textContent = '';
+}
+
+function renderCheckpointSelect() {
+  el.checkpointSelect.replaceChildren();
+  for (const checkpoint of state.checkpoints) {
+    const option = document.createElement('option');
+    option.value = String(checkpoint.seq);
+    option.textContent = '#' + checkpoint.seq + ' · ' + (checkpoint.name || '检查点');
+    option.selected = checkpoint.seq === state.checkpointSeq;
+    el.checkpointSelect.append(option);
+  }
+  el.checkpointSelect.disabled = state.busy || state.mode === 'edit' || !state.checkpoints.length;
+}
+
+async function loadCheckpoints(selectSeq = null) {
+  const result = await fetchCheckpoints();
+  state.checkpoints = result.items;
+  if (!state.checkpoints.length) {
+    state.checkpointSeq = null;
+    renderCheckpointSelect();
+    clearEditor();
+    renderList();
+    return;
+  }
+  const wanted = selectSeq ?? state.checkpointSeq;
+  state.checkpointSeq = state.checkpoints.some((item) => item.seq === wanted)
+    ? wanted
+    : state.checkpoints[0].seq;
+  renderCheckpointSelect();
+}
+
+async function loadFiles() {
+  if (state.checkpointSeq === null) {
+    state.items = [];
+    clearEditor();
+    renderList();
+    updateControls();
+    return;
+  }
+  state.busy = true;
+  setStatus('正在读取…');
+  updateControls();
+  const seq = state.checkpointSeq;
+  try {
+    state.items = await fetchCheckpointFiles(seq);
+    if (state.current && state.items.some((item) => item.file_id === state.current.file_id)) {
+      applyFile(await fetchCheckpointFile(seq, state.current.file_id));
+    } else if (state.items.length) {
+      applyFile(await fetchCheckpointFile(seq, state.items[0].file_id));
+    } else {
+      clearEditor();
+    }
+    setStatus('已同步', 'success');
+  } catch (error) {
+    setStatus(error.message || '读取失败', 'error');
+  } finally {
+    state.busy = false;
+    updateControls();
+  }
+}
+
+async function switchCheckpoint(seq) {
+  if (state.busy || seq === state.checkpointSeq) return;
+  if (changed() && !window.confirm('当前修改尚未保存，仍要切换检查点吗？')) {
+    renderCheckpointSelect();
+    return;
+  }
+  state.checkpointSeq = seq;
+  clearEditor();
+  renderCheckpointSelect();
+  await loadFiles();
+}
+
 function applyFile(item) {
   state.current = item;
   const permissions = {
@@ -154,36 +239,14 @@ function applyFile(item) {
   updateControls();
 }
 
-async function loadFiles() {
-  state.busy = true;
-  setStatus('正在读取…');
-  updateControls();
-  try {
-    const result = await fetchFiles();
-    state.items = result.items;
-    if (state.current) {
-      const refreshed = await fetchFile(state.current.file_id);
-      applyFile(refreshed);
-    } else if (state.items.length) {
-      applyFile(await fetchFile(state.items[0].file_id));
-    }
-    setStatus('已同步', 'success');
-  } catch (error) {
-    setStatus(error.message || '读取失败', 'error');
-  } finally {
-    state.busy = false;
-    updateControls();
-  }
-}
-
 async function selectFile(id) {
-  if (state.busy || (state.current && id === state.current.file_id)) return;
+  if (state.busy || !state.checkpointSeq || (state.current && id === state.current.file_id)) return;
   if (changed() && !window.confirm('当前修改尚未保存，仍要切换文件吗？')) return;
   state.busy = true;
   updateControls();
   try {
     state.mode = 'preview';
-    applyFile(await fetchFile(id));
+    applyFile(await fetchCheckpointFile(state.checkpointSeq, id));
     setStatus('已同步', 'success');
   } catch (error) {
     setStatus(error.message, 'error');
@@ -194,13 +257,13 @@ async function selectFile(id) {
 }
 
 async function createNew() {
-  if (state.busy) return;
+  if (state.busy || state.checkpointSeq === null) return;
   if (changed() && !window.confirm('当前修改尚未保存，仍要新建文件吗？')) return;
   state.busy = true;
   setStatus('正在新建…');
   updateControls();
   try {
-    const item = await createFile('未命名文件');
+    const item = await createCheckpointFile(state.checkpointSeq, '未命名文件');
     state.items.unshift(item);
     state.mode = 'edit';
     applyFile(item);
@@ -215,12 +278,9 @@ async function createNew() {
   }
 }
 
-async function createWorkspaceCheckpoint() {
-  if (state.busy || changed()) {
-    if (changed()) setStatus('请先保存当前修改，再创建检查点', 'error');
-    return;
-  }
-  const name = window.prompt('检查点名称', '检查点');
+async function createEmptyCheckpoint() {
+  if (state.busy) return;
+  const name = window.prompt('新检查点名称', '初始检查点');
   if (name === null) return;
   if (!name.trim()) {
     setStatus('检查点名称不能为空', 'error');
@@ -231,6 +291,9 @@ async function createWorkspaceCheckpoint() {
   updateControls();
   try {
     const checkpoint = await createCheckpoint(name.trim());
+    await loadCheckpoints(checkpoint.seq);
+    clearEditor();
+    await loadFiles();
     setStatus('检查点已创建 · #' + checkpoint.seq, 'success');
   } catch (error) {
     setStatus(error.message || '创建失败', 'error');
@@ -240,53 +303,27 @@ async function createWorkspaceCheckpoint() {
   }
 }
 
-async function restoreWorkspaceCheckpoint() {
-  if (state.busy) return;
-  if (changed()) {
-    setStatus('请先保存或取消当前修改，再恢复检查点', 'error');
+async function forkCurrentCheckpoint() {
+  if (state.busy || state.checkpointSeq === null) return;
+  if (changed() && !window.confirm('当前修改尚未保存，仍要 fork 检查点吗？')) return;
+  const source = state.checkpoints.find((item) => item.seq === state.checkpointSeq);
+  const name = window.prompt('子检查点名称', (source?.name || 'checkpoint') + ' · fork');
+  if (name === null) return;
+  if (!name.trim()) {
+    setStatus('检查点名称不能为空', 'error');
     return;
   }
   state.busy = true;
-  setStatus('正在读取检查点…');
+  setStatus('正在 fork…');
   updateControls();
   try {
-    const result = await fetchCheckpoints();
-    if (!result.items.length) {
-      setStatus('还没有可恢复的检查点', 'error');
-      return;
-    }
-    const choices = result.items.map((item) =>
-      '#' + item.seq + ' · ' + item.data.name + ' · ' + formatDate(item.timestamp)
-    ).join('\n');
-    const answer = window.prompt('输入要恢复的检查点序号：\n' + choices, String(result.items[0].seq));
-    if (answer === null) return;
-    const seq = Number(answer.trim().replace(/^#/, ''));
-    const checkpoint = result.items.find((item) => item.seq === seq);
-    if (!checkpoint) {
-      setStatus('检查点序号无效', 'error');
-      return;
-    }
-    if (!window.confirm('将工作区恢复到「' + checkpoint.data.name + '」(#' + seq + ')。当前文件状态会被替换，继续吗？')) return;
-    setStatus('正在恢复工作区…');
-    const restored = await restoreCheckpoint(seq);
-    state.mode = 'preview';
-    state.items = (await fetchFiles()).items;
-    const selectedId = state.current && state.items.some((item) => item.file_id === state.current.file_id)
-      ? state.current.file_id
-      : state.items[0]?.file_id;
-    state.current = null;
-    state.saved = null;
-    if (selectedId) applyFile(await fetchFile(selectedId));
-    else {
-      el.name.value = '';
-      el.fileContent.value = '';
-      el.filePreview.textContent = '';
-      el.fileId.textContent = '';
-      el.updatedAt.textContent = '';
-    }
-    setStatus('已从检查点 #' + restored.data.checkpoint_seq + ' 恢复', 'success');
+    const checkpoint = await createCheckpoint(name.trim(), state.checkpointSeq);
+    await loadCheckpoints(checkpoint.seq);
+    clearEditor();
+    await loadFiles();
+    setStatus('已 fork 出子检查点 · #' + checkpoint.seq, 'success');
   } catch (error) {
-    setStatus(error.message || '恢复失败', 'error');
+    setStatus(error.message || 'fork 失败', 'error');
   } finally {
     state.busy = false;
     updateControls();
@@ -312,7 +349,10 @@ async function saveCurrent() {
   setStatus('正在保存…');
   updateControls();
   try {
-    const saved = await updateFile(state.current.file_id, el.name.value.trim(), el.fileContent.value, state.current.revision, readPermissions());
+    const saved = await updateCheckpointFile(
+      state.checkpointSeq, state.current.file_id, el.name.value.trim(),
+      el.fileContent.value, state.current.revision, readPermissions(),
+    );
     state.mode = 'preview';
     const index = state.items.findIndex((item) => item.file_id === saved.file_id);
     if (index >= 0) state.items[index] = saved;
@@ -331,7 +371,9 @@ async function togglePin() {
   state.busy = true;
   updateControls();
   try {
-    const updated = await updateFilePin(state.current.file_id, !state.current.pinned, state.current.revision);
+    const updated = await updateCheckpointFilePin(
+      state.checkpointSeq, state.current.file_id, !state.current.pinned, state.current.revision,
+    );
     const index = state.items.findIndex((item) => item.file_id === updated.file_id);
     if (index >= 0) state.items[index] = updated;
     applyFile(updated);
@@ -349,7 +391,7 @@ async function removeCurrent() {
   state.busy = true;
   updateControls();
   try {
-    await deleteFile(state.current.file_id, state.current.revision);
+    await deleteCheckpointFile(state.checkpointSeq, state.current.file_id, state.current.revision);
     state.items = state.items.filter((item) => item.file_id !== state.current.file_id);
     state.current = null;
     state.saved = null;
@@ -359,7 +401,7 @@ async function removeCurrent() {
     el.filePreview.textContent = '';
     el.fileId.textContent = '';
     el.updatedAt.textContent = '';
-    if (state.items.length) applyFile(await fetchFile(state.items[0].file_id));
+    if (state.items.length) applyFile(await fetchCheckpointFile(state.checkpointSeq, state.items[0].file_id));
     setStatus('已删除', 'success');
   } catch (error) {
     setStatus(error.message, 'error');
@@ -377,8 +419,11 @@ el.workflowButton.addEventListener('click', () => {
   updateControls();
 });
 el.createButton.addEventListener('click', createNew);
-el.checkpointButton.addEventListener('click', createWorkspaceCheckpoint);
-el.restoreButton.addEventListener('click', restoreWorkspaceCheckpoint);
+el.checkpointButton.addEventListener('click', createEmptyCheckpoint);
+el.restoreButton.addEventListener('click', forkCurrentCheckpoint);
+el.checkpointSelect.addEventListener('change', () => {
+  switchCheckpoint(Number(el.checkpointSelect.value));
+});
 el.searchInput.addEventListener('input', renderList);
 el.editButton.addEventListener('click', () => {
   if (state.mode === 'edit') saveCurrent();
@@ -434,4 +479,19 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-loadFiles();
+async function init() {
+  state.busy = true;
+  setStatus('正在读取检查点…');
+  updateControls();
+  try {
+    await loadCheckpoints();
+    await loadFiles();
+  } catch (error) {
+    setStatus(error.message || '读取失败', 'error');
+  } finally {
+    state.busy = false;
+    updateControls();
+  }
+}
+
+init();

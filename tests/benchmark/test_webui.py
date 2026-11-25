@@ -36,11 +36,17 @@ def request(app, method, path, body=None):
 class WebUITests(unittest.TestCase):
     def setUp(self):
         self.store = Mock()
-        config = JobConfig(workflow_file_id="flow").model_dump()
+        config = JobConfig(checkpoint_seq=1, workflow_file_id="flow").model_dump()
         self.job = {"job_id": "a" * 32, "status": "queued", "config": config}
         self.store.create.return_value = self.job
         self.store.get.return_value = self.job
-        self.app = create_app(self.store, upstream=lambda: {"items": [{"file_id": "flow", "name": "Agent"}]})
+        self.app = create_app(
+            self.store,
+            upstream=lambda: {"items": [
+                {"checkpoint_seq": 1, "file_id": "flow", "name": "Agent"},
+            ]},
+            upstream_checkpoints=lambda: {"items": [{"seq": 1, "name": "baseline"}]},
+        )
         self.app.state.store = self.store
 
     def test_stopped_threads_are_offline_without_waiting_for_timeout(self):
@@ -52,18 +58,53 @@ class WebUITests(unittest.TestCase):
         status, data = request(self.app, "GET", "/api/options")
         self.assertEqual(status, 200)
         self.assertEqual([worker["online"] for worker in data["workers"]], [True, False])
+        self.assertEqual(data["checkpoints"], [{"seq": 1, "name": "baseline"}])
+        self.assertEqual(data["workflows"][0]["checkpoint_seq"], 1)
 
     def test_publish_survives_redis_outage(self):
         self.store.dispatch.side_effect = RedisError("offline")
         with self.assertLogs("benchmark_webui", level="ERROR"):
-            status, data = request(self.app, "POST", "/api/jobs", {"workflow_file_id": "flow"})
+            status, data = request(
+                self.app, "POST", "/api/jobs",
+                {"checkpoint_seq": 1, "workflow_file_id": "flow"},
+            )
         self.assertEqual(status, 202)
         self.assertEqual(data["status"], "queued")
         self.store.create.assert_called_once()
         self.store.dispatch.assert_called_once()
 
+    def test_unknown_checkpoint_cannot_publish(self):
+        status, data = request(
+            self.app, "POST", "/api/jobs",
+            {"checkpoint_seq": 99, "workflow_file_id": "flow"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("Checkpoint", data["detail"])
+        self.store.create.assert_not_called()
+
     def test_unknown_workflow_cannot_publish(self):
-        status, data = request(self.app, "POST", "/api/jobs", {"workflow_file_id": "unknown"})
+        status, data = request(
+            self.app, "POST", "/api/jobs",
+            {"checkpoint_seq": 1, "workflow_file_id": "unknown"},
+        )
+        self.assertEqual(status, 400)
+        self.store.create.assert_not_called()
+
+    def test_workflow_from_another_checkpoint_cannot_publish(self):
+        app = create_app(
+            self.store,
+            upstream=lambda: {"items": [
+                {"checkpoint_seq": 2, "file_id": "flow", "name": "Agent"},
+            ]},
+            upstream_checkpoints=lambda: {"items": [
+                {"seq": 1, "name": "one"}, {"seq": 2, "name": "two"},
+            ]},
+        )
+        app.state.store = self.store
+        status, _ = request(
+            app, "POST", "/api/jobs",
+            {"checkpoint_seq": 1, "workflow_file_id": "flow"},
+        )
         self.assertEqual(status, 400)
         self.store.create.assert_not_called()
 
@@ -80,7 +121,10 @@ class WebUITests(unittest.TestCase):
         self.assertEqual(request(self.app, "GET", "/api/jobs/id/events?after=-1")[0], 422)
 
     def test_invalid_config_is_rejected_before_persistence(self):
-        status, data = request(self.app, "POST", "/api/jobs", {"workflow_file_id": "flow", "episodes": True})
+        status, data = request(
+            self.app, "POST", "/api/jobs",
+            {"checkpoint_seq": 1, "workflow_file_id": "flow", "episodes": True},
+        )
         self.assertEqual(status, 422)
         self.store.create.assert_not_called()
 
