@@ -45,7 +45,7 @@ class ProcessLogsApiTest(unittest.TestCase):
 
     def test_database_outage_returns_service_unavailable(self):
         self.logs.find.side_effect = ServerSelectionTimeoutError("offline")
-        response = self.endpoint(200)
+        response = self.endpoint(50)
         self.assertEqual(response.status_code, 503)
         self.assertIn(b"process logs", response.body)
 

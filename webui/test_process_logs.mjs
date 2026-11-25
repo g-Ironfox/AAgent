@@ -56,7 +56,7 @@ const context = vm.createContext({
   document: { querySelector: (selector) => elements[selector.slice(1)], createElement: (tag) => new Element(tag) },
   window: { clearInterval() {}, setInterval() { return 1; } },
   fetch: async (url) => {
-    assert.equal(url, '/api/process-logs?limit=200');
+    assert.equal(url, '/api/process-logs?limit=50');
     return { ok: !fail, status: fail ? 503 : 200, json: async () => fail ? { error: 'offline' } : { fetched_at: '2026-11-19T00:00:00Z', items: structuredClone(items) } };
   },
 });

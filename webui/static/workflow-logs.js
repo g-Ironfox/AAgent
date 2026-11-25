@@ -1,5 +1,5 @@
 async function fetchProcessLogs() {
-  const response = await fetch('/api/process-logs?limit=200', { cache: 'no-store' });
+  const response = await fetch('/api/process-logs?limit=50', { cache: 'no-store' });
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status);
   return body;

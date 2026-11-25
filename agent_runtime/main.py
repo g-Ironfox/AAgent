@@ -41,6 +41,8 @@ _mongo_client = None
 _process_log_collection = None
 logger = logging.getLogger(__name__)
 SCHEDULER_TIME_SLICE_MS = 500
+PROCESS_LOG_EVENT_LIMIT = 100
+PROCESS_LOG_NODE_LIMIT = 200
 
 
 def _get_process_log_collection():
@@ -204,7 +206,7 @@ def wake_process(process_id: str, source_process_id: str, event_kind: str) -> Pr
 def _sync_process_observability(process: Process) -> None:
     """Redis is authoritative; observability failures never change execution state."""
     try:
-        node_trace = copy.deepcopy(process.node_trace)
+        node_trace = copy.deepcopy(process.node_trace[-PROCESS_LOG_NODE_LIMIT:])
         for entry in node_trace:
             for field in ('started_at', 'finished_at'):
                 if entry.get(field):
@@ -217,13 +219,13 @@ def _sync_process_observability(process: Process) -> None:
             'invocation_id': process.invocation_id,
             'call_stack': copy.deepcopy(process.call_stack),
             'wait_for': process.wait_for,
-            'events': copy.deepcopy(process.events),
+            'events': copy.deepcopy(process.events[-PROCESS_LOG_EVENT_LIMIT:]),
             'input': process.input,
             'output': process.result,
             'parent_process_id': process.parent_process_id,
             'root_process_id': process.root_process_id,
             'workflow_name': process.workflow_name,
-            'nodes': node_trace,
+            'nodes': node_trace[-PROCESS_LOG_NODE_LIMIT:],
             'active_duration_ms': process.active_duration_ms,
             'observed_at': datetime.now(timezone.utc),
             'current_node_id': process.current_node_id,
