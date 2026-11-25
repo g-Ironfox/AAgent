@@ -40,9 +40,9 @@ class Element {
   addEventListener(name, callback) { this.listeners[name] = callback; }
 }
 
-const ids = ['logList', 'emptyState', 'warning', 'logCount', 'refreshState', 'statusFilter', 'typeFilter', 'searchInput', 'interval', 'refreshButton'];
+const ids = ['logList', 'emptyState', 'warning', 'logCount', 'refreshState', 'statusFilter', 'typeFilter', 'searchInput', 'interval', 'refreshButton', 'pagination', 'pageSize', 'pageInfo', 'previousPage', 'nextPage'];
 const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
-elements.statusFilter.value = 'all'; elements.typeFilter.value = 'all'; elements.interval.value = '0';
+elements.statusFilter.value = 'all'; elements.typeFilter.value = 'all'; elements.interval.value = '0'; elements.pageSize.value = '25';
 const wait = { kind: 'process_exit', process_id: 'child-1' };
 let items = [
   { id: 'db-root', process_id: 'root-1', process_type: 'workflow', workflow_name: 'Root.flow', status: 'blocked', start_time: '2026-11-19T00:00:00Z', active_duration_ms: 20,
@@ -163,6 +163,29 @@ elements.searchInput.value = 'missing'; elements.searchInput.listeners.input();
 assert.equal(elements.logList.children.length, 0); assert.equal(elements.emptyState.hidden, false);
 elements.searchInput.value = ''; elements.searchInput.listeners.input();
 
+// Pagination slices filtered records and returns to a valid first page when filters change.
+items = Array.from({ length: 60 }, (_, index) => ({ process_id: 'page-' + index, process_type: index % 2 ? 'terminal' : 'workflow', status: index % 2 ? 'running' : 'completed', events: [] }));
+await vm.runInContext('refresh()', context);
+assert.equal(elements.logList.children.length, 25);
+assert.equal(elements.pageInfo.textContent, '第 1 / 3 页');
+assert.equal(elements.previousPage.disabled, true);
+elements.nextPage.listeners.click();
+assert.equal(elements.logList.children.length, 25);
+assert.equal(elements.pageInfo.textContent, '第 2 / 3 页');
+elements.nextPage.listeners.click();
+assert.equal(elements.logList.children.length, 10);
+assert.equal(elements.pageInfo.textContent, '第 3 / 3 页');
+assert.equal(elements.nextPage.disabled, true);
+elements.statusFilter.value = 'running'; elements.statusFilter.listeners.change();
+assert.equal(elements.pageInfo.textContent, '第 1 / 2 页');
+assert.equal(elements.logList.children.length, 25);
+elements.statusFilter.value = 'all'; elements.statusFilter.listeners.change();
+elements.nextPage.listeners.click();
+items = items.slice(0, 20);
+await vm.runInContext('refresh()', context);
+assert.equal(elements.pageInfo.textContent, '第 1 / 1 页');
+assert.equal(elements.logList.children.length, 20);
+
 // Unknown states and missing dates must never render as completed or epoch time.
 assert.equal(vm.runInContext("formatDate(null)", context), '时间未知');
 const unknown = vm.runInContext("renderRecord({process_id:'unknown', status:'new_status'})", context);
@@ -177,5 +200,5 @@ assert.match(lostView.textContent, /发现运行状态丢失/);
 fail = true;
 await vm.runInContext('refresh()', context);
 assert.equal(elements.warning.hidden, false); assert.match(elements.warning.textContent, /offline/);
-assert.equal(elements.logList.children.length, 3);
-console.log('Process log UI assertions passed (timeline ordering, states, events, filters, refresh and errors).');
+assert.equal(elements.logList.children.length, 20);
+console.log('Process log UI assertions passed (timeline ordering, states, events, filters, pagination, refresh and errors).');

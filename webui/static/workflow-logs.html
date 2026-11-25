@@ -35,6 +35,11 @@
     </section>
     <div id="warning" class="logs-warning" role="alert" hidden></div>
     <section id="logList" class="log-list" aria-live="polite"></section>
+    <nav id="pagination" class="log-pagination" aria-label="日志分页">
+      <label><span>每页</span><select id="pageSize"><option value="10">10 条</option><option value="25" selected>25 条</option><option value="50">50 条</option><option value="100">100 条</option></select></label>
+      <span id="pageInfo" role="status">第 1 / 1 页</span>
+      <div class="page-buttons"><button id="previousPage" type="button" aria-label="上一页" title="上一页" disabled>上一页</button><button id="nextPage" type="button" aria-label="下一页" title="下一页" disabled>下一页</button></div>
+    </nav>
     <div id="emptyState" class="empty-state" hidden>没有符合条件的进程记录</div>
   </main>
   <script type="module" src="/workflow-logs.js"></script>

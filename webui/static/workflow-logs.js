@@ -8,9 +8,11 @@ const elements = {
   list: document.querySelector('#logList'), empty: document.querySelector('#emptyState'), warning: document.querySelector('#warning'),
   count: document.querySelector('#logCount'), state: document.querySelector('#refreshState'), status: document.querySelector('#statusFilter'),
   type: document.querySelector('#typeFilter'), search: document.querySelector('#searchInput'), interval: document.querySelector('#interval'), refresh: document.querySelector('#refreshButton'),
+  pagination: document.querySelector('#pagination'), pageSize: document.querySelector('#pageSize'), pageInfo: document.querySelector('#pageInfo'), previous: document.querySelector('#previousPage'), next: document.querySelector('#nextPage'),
 };
 let records = [];
 let loading = false;
+let currentPage = 1;
 const expandedProcesses = new Set();
 const recordViews = new Map();
 const statusLabels = {
@@ -41,7 +43,11 @@ function searchableText(item) {
 function render() {
   const query = elements.search.value.trim().toLocaleLowerCase();
   const status = elements.status.value;
-  const visible = records.filter((item) => (status === 'all' || item.status === status) && (elements.type.value === 'all' || item.process_type === elements.type.value) && (!query || searchableText(item).includes(query)));
+  const filtered = records.filter((item) => (status === 'all' || item.status === status) && (elements.type.value === 'all' || item.process_type === elements.type.value) && (!query || searchableText(item).includes(query)));
+  const pageSize = Number(elements.pageSize.value) || 50;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  currentPage = Math.min(currentPage, pageCount);
+  const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const timelineScrollPositions = [];
   const views = visible.map((item) => {
     const processId = item.process_id || item.id;
@@ -79,8 +85,12 @@ function render() {
       expandedProcesses.delete(processId);
     }
   }
-  elements.empty.hidden = visible.length !== 0;
-  elements.count.textContent = visible.length + ' / ' + records.length + ' 个进程';
+  elements.empty.hidden = filtered.length !== 0;
+  elements.count.textContent = filtered.length + ' / ' + records.length + ' 个进程';
+  elements.pagination.hidden = filtered.length === 0;
+  elements.pageInfo.textContent = '第 ' + currentPage + ' / ' + pageCount + ' 页';
+  elements.previous.disabled = currentPage <= 1;
+  elements.next.disabled = currentPage >= pageCount;
 }
 function renderRecord(item) {
   const processId = item.process_id || item.id;
@@ -232,9 +242,12 @@ async function refresh() {
   } catch (error) { elements.warning.textContent = '日志加载失败：' + error.message; elements.warning.hidden = false; elements.state.textContent = '同步失败'; }
   finally { loading = false; elements.refresh.disabled = false; }
 }
-elements.status.addEventListener('change', render);
-elements.type.addEventListener('change', render);
-elements.search.addEventListener('input', render);
+elements.status.addEventListener('change', () => { currentPage = 1; render(); });
+elements.type.addEventListener('change', () => { currentPage = 1; render(); });
+elements.search.addEventListener('input', () => { currentPage = 1; render(); });
+elements.pageSize.addEventListener('change', () => { currentPage = 1; render(); });
+elements.previous.addEventListener('click', () => { if (currentPage > 1) { currentPage--; render(); } });
+elements.next.addEventListener('click', () => { currentPage++; render(); });
 elements.refresh.addEventListener('click', refresh);
 elements.interval.addEventListener('change', () => { window.clearInterval(window.processLogRefreshTimer); const interval = Number(elements.interval.value); if (interval) window.processLogRefreshTimer = window.setInterval(refresh, interval); });
 window.processLogRefreshTimer = window.setInterval(refresh, Number(elements.interval.value));
