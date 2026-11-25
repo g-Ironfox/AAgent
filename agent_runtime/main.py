@@ -40,7 +40,7 @@ MONGO_PASS = os.getenv('MONGO_PASS', '')
 _mongo_client = None
 _process_log_collection = None
 logger = logging.getLogger(__name__)
-SCHEDULER_TIME_SLICE_MS = 500
+SCHEDULER_TIME_SLICE_MS = int(os.getenv('SCHEDULER_TIME_SLICE_MS', '500'))
 PROCESS_LOG_EVENT_LIMIT = 100
 PROCESS_LOG_NODE_LIMIT = 200
 
