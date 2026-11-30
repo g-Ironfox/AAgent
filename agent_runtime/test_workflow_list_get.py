@@ -12,15 +12,15 @@ from workflow_structs import validate_struct_definitions
 from workflow_validator import WorkflowValidationError, validate_workflow
 
 
-def fixture(value_type="list-content"):
+def fixture(value_type="list-string"):
     workflow = copy.deepcopy(length_fixture(value_type))
     workflow["name"] = "list_get"
-    workflow["input_ports"].append({"name": "index", "type": "number"})
-    workflow["nodes"][0]["workflowPorts"].append({"id": "workflow:index", "name": "index", "type": "number"})
+    workflow["input_ports"].append({"name": "index", "type": "int"})
+    workflow["nodes"][0]["workflowPorts"].append({"id": "workflow:index", "name": "index", "type": "int"})
     get = next(node for node in workflow["nodes"] if node["id"] == "length")
     get.update(id="get", type="list_get")
     item_type = value_type.removeprefix("list-")
-    output_type = "content" if item_type.startswith("struct:") else item_type
+    output_type = "string" if item_type.startswith("struct:") else item_type
     workflow["output_ports"] = [{"name": "result", "type": output_type}]
     workflow["nodes"][-1]["workflowPorts"] = [{"id": "workflow:result", "name": "result", "type": output_type}]
     for edge in workflow["connections"]:
@@ -37,9 +37,9 @@ def fixture(value_type="list-content"):
                 if edge["type"] != "control": edge["toPortId"] = "value-in"
         workflow["connections"].extend([
             {"id": "encode-control", "fromId": "encode", "fromPortId": "control-out", "toId": "output", "toPortId": "control-in", "type": "control"},
-            {"id": "encode-data", "fromId": "encode", "fromPortId": "content-out", "toId": "output", "toPortId": "workflow:result", "type": "content"},
+            {"id": "encode-data", "fromId": "encode", "fromPortId": "content-out", "toId": "output", "toPortId": "workflow:result", "type": "string"},
         ])
-    workflow["connections"].append({"id": "index-data", "fromId": "input", "fromPortId": "workflow:index", "toId": "get", "toPortId": "index-in", "type": "number"})
+    workflow["connections"].append({"id": "index-data", "fromId": "input", "fromPortId": "workflow:index", "toId": "get", "toPortId": "index-in", "type": "int"})
     return workflow
 
 
@@ -55,13 +55,14 @@ def direct_graph(value_type, values, index):
 class WorkflowListGetTest(unittest.TestCase):
     def test_lookup_executes_for_each_list_type_and_preserves_inputs(self):
         samples = {
-            "list-content": ["first", "", "last"],
+            "list-string": ["first", "", "last"],
+            "list-int": [3, -1, 0],
             "list-struct:task": [{"name": "first"}, {"name": "last"}],
         }
         for value_type, values in samples.items():
             workflow = fixture(value_type)
             validate_workflow(workflow)
-            for index in (0, len(values) - 1, 0.0, float(len(values) - 1), -1, -len(values), -1.0, float(-len(values))):
+            for index in (0, len(values) - 1, -1, -len(values)):
                 with self.subTest(value_type=value_type, index=index):
                     original = copy.deepcopy(values)
                     graph = parse_workflow(workflow)
@@ -79,19 +80,20 @@ class WorkflowListGetTest(unittest.TestCase):
     def test_invalid_indices_are_rejected_without_output(self):
         for index in (None, True, False, "0", 0.5, -0.5, float("nan"), float("inf"), -float("inf"), [], {}, 2, 2.0, -3, -3.0, 10 ** 100, 1e100, -(10 ** 100), -1e100):
             with self.subTest(index=index):
-                graph = direct_graph("list-content", ["a", "b"], index)
+                graph = direct_graph("list-string", ["a", "b"], index)
                 with self.assertRaisesRegex(ValueError, "index"):
                     workflow_list_get(0, graph)
                 self.assertIsNone(graph[1]["data_inputs"]["result"][2])
         for values, index in (([], 0), ([], -1), (["one"], 1), (["one"], -2)):
             with self.subTest(values=values, index=index), self.assertRaisesRegex(ValueError, "out of range"):
-                workflow_list_get(0, direct_graph("list-content", values, index))
+                workflow_list_get(0, direct_graph("list-string", values, index))
 
     def test_missing_lists_and_invalid_elements_are_rejected(self):
         for value_type, values in (
-            ("list-content", None), ("list-content", "abc"), ("list-content", 3),
-            ("list-content", {"a": "b"}), ("list-content", ["ok", 3]),
-            ("list-message", ["text"]), ("list-message", [{"role": "wrong", "content": "text"}]),
+            ("list-string", None), ("list-string", "abc"), ("list-string", 3),
+            ("list-int", [True]), ("list-int", [2.2]),
+            ("list-string", {"a": "b"}), ("list-string", ["ok", 3]),
+            ("list-message", ["text"]), ("list-message", [{"role": "wrong", "string": "text"}]),
             ("list-struct:task", [{}]), ("list-struct:task", [{"name": 1}]),
             ("list-struct:task", [{"name": "ok", "extra": "invalid"}]),
         ):
@@ -108,15 +110,15 @@ class WorkflowListGetTest(unittest.TestCase):
             self.assertEqual(first, values[0])
             self.assertIsNot(first, values[0])
             self.assertIsNot(first, second)
-            key = "name" if value_type.startswith("list-struct:") else "content"
+            key = "name" if value_type.startswith("list-struct:") else "string"
             first[key] = "changed"
             self.assertEqual(second[key], "original")
             self.assertEqual(values[0][key], "original")
 
     def test_list_type_is_required_and_must_reference_a_supported_list(self):
-        for arguments in (None, {}, {"value_type": "content"}, {"value_type": "number"},
-                          {"value_type": "list-number"}, {"value_type": "list-message"}, {"value_type": "list-struct:missing"},
-                          {"value_type": None}, {"value_type": "list-content", "index_source": "fixed"}):
+        for arguments in (None, {}, {"value_type": "string"}, {"value_type": "int"},
+                          {"value_type": "list-message"}, {"value_type": "list-struct:missing"},
+                          {"value_type": None}, {"value_type": "list-string", "index_source": "fixed"}):
             with self.subTest(arguments=arguments):
                 workflow = fixture()
                 get = next(node for node in workflow["nodes"] if node["id"] == "get")
@@ -125,17 +127,17 @@ class WorkflowListGetTest(unittest.TestCase):
                 with self.assertRaises(WorkflowValidationError): validate_workflow(workflow)
 
     def test_input_and_output_edges_match_the_configured_types(self):
-        for port, invalid_type in (("list-in", "message"), ("index-in", "content"), ("workflow:result", "number")):
+        for port, invalid_type in (("list-in", "message"), ("index-in", "string"), ("workflow:result", "int")):
             workflow = fixture()
             next(edge for edge in workflow["connections"] if edge["toPortId"] == port)["type"] = invalid_type
             with self.subTest(port=port), self.assertRaises(WorkflowValidationError): validate_workflow(workflow)
 
     def test_ports_declare_list_numeric_index_and_element_types(self):
-        for value_type in ("list-content", "list-struct:task"):
+        for value_type in ("list-string", "list-int", "list-struct:task"):
             node = {"type": "list_get", "arguments": {"value_type": value_type}}
             self.assertEqual(data_ports_for_node(node, [], []), ({"list-in", "index-in"}, {"item-out"}))
             self.assertEqual(data_type_for_port(node, "list-in"), value_type)
-            self.assertEqual(data_type_for_port(node, "index-in"), "number")
+            self.assertEqual(data_type_for_port(node, "index-in"), "int")
             self.assertEqual(data_type_for_port(node, "item-out"), value_type[5:])
             self.assertIsNone(data_type_for_port(node, "unknown"))
 
@@ -143,11 +145,12 @@ class WorkflowListGetTest(unittest.TestCase):
 class WorkflowListGetIndexSourceTest(unittest.TestCase):
     def test_fixed_index_runs_without_an_index_connection_for_every_list_type(self):
         samples = {
-            "list-content": ["first", "last"],
+            "list-string": ["first", "last"],
+            "list-int": [3, -1],
             "list-struct:task": [{"name": "first"}, {"name": "last"}],
         }
         for value_type, values in samples.items():
-            for index in (0, 1, 1.0, -1, -2, -1.0, -2.0):
+            for index in (0, 1, -1, -2):
                 with self.subTest(value_type=value_type, index=index):
                     workflow = fixture(value_type)
                     get = next(node for node in workflow["nodes"] if node["id"] == "get")
@@ -178,25 +181,25 @@ class WorkflowListGetIndexSourceTest(unittest.TestCase):
     def test_fixed_index_is_validated_at_runtime(self):
         for index in (None, True, False, "0", 0.5, -0.5, float("nan"), float("inf"), [], {}, 2, -3, -(10 ** 100)):
             with self.subTest(index=index):
-                graph = direct_graph("list-content", ["a", "b"], 0)
+                graph = direct_graph("list-string", ["a", "b"], 0)
                 graph[0]["arguments"].update(index_source="fixed", index=index)
                 with self.assertRaisesRegex(ValueError, "index"):
                     workflow_list_get(0, graph)
                 self.assertIsNone(graph[1]["data_inputs"]["result"][2])
-        graph = direct_graph("list-content", ["a"], 0)
+        graph = direct_graph("list-string", ["a"], 0)
         graph[0]["arguments"]["index_source"] = "fixed"
         with self.assertRaisesRegex(ValueError, "missing"):
             workflow_list_get(0, graph)
         graph[0]["arguments"]["index_source"] = "invalid"
         with self.assertRaisesRegex(ValueError, "index_source"):
             workflow_list_get(0, graph)
-        graph = direct_graph("list-content", [], 0)
+        graph = direct_graph("list-string", [], 0)
         graph[0]["arguments"].update(index_source="fixed", index=0)
         with self.assertRaisesRegex(ValueError, "out of range"):
             workflow_list_get(0, graph)
 
     def test_explicit_port_source_requires_input_and_ignores_fixed_setting(self):
-        graph = direct_graph("list-content", ["a", "b"], 1)
+        graph = direct_graph("list-string", ["a", "b"], 1)
         graph[0]["arguments"].update(index_source="port", index=0)
         workflow_list_get(0, graph)
         self.assertEqual(graph[1]["data_inputs"]["result"][2], "b")

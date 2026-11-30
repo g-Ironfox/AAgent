@@ -1,8 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { createWorkflowEditor } from './static/workflow/editor.js';
 import { portsForNode } from './static/workflow/domain/node-contract.js';
 import { state } from './static/workflow/domain/serialization.js';
+
+test('interface contract swatches use the current built-in type color classes', () => {
+  const styles = readFileSync(new URL('./static/css/workflow/inspector.css', import.meta.url), 'utf8');
+  const rules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, declarations]) => ({
+    selectors: selectors.split(',').map((selector) => selector.trim()),
+    declarations,
+  }));
+  for (const [type, color] of [
+    ['control', 'var(--green)'],
+    ['string', 'var(--blue)'],
+    ['int', '#147d78'],
+    ['map-string', '#46713f'],
+    ['list-string', 'var(--workflow-list-content)'],
+    ['list-int', '#147d78'],
+  ]) {
+    const rule = rules.find((item) => item.selectors.includes(`.port-swatch.${type}`));
+    assert.ok(rule, `${type} swatch rule exists`);
+    assert.ok(rule.declarations.includes(`background:${color};`), `${type} swatch uses its type color`);
+  }
+});
 
 test('editor renders Struct and list connections with independent colors and legacy fallback', () => {
   const previousDocument = globalThis.document;

@@ -18,14 +18,14 @@ class WorkflowContextRepositoryTest(unittest.TestCase):
         get_connection.return_value.eval.return_value = 1
 
         with patch("workflow_context_repository._ttl_seconds", return_value=60):
-            context_id = create_context("invocation-1", "list-content", ["a", "b"])
+            context_id = create_context("invocation-1", "list-string", ["a", "b"])
 
         self.assertTrue(context_id.startswith("ctx_"))
         key = f"workflow-context:{context_id}"
         eval_args = get_connection.return_value.eval.call_args.args
         mapping = dict(zip(eval_args[3:-1:2], eval_args[4:-1:2]))
         self.assertEqual(eval_args[1:3], (1, key))
-        self.assertEqual(mapping["value_type"], "list-content")
+        self.assertEqual(mapping["value_type"], "list-string")
         self.assertEqual(json.loads(mapping["value"]), ["a", "b"])
         self.assertEqual(mapping["invocation_id"], "invocation-1")
         self.assertEqual(eval_args[-1], "60")
@@ -35,40 +35,54 @@ class WorkflowContextRepositoryTest(unittest.TestCase):
         get_connection.return_value.eval.return_value = 1
         with patch("workflow_context_repository._ttl_seconds", return_value=60):
             self.assertEqual(
-                create_context("invocation-1", "content", "value", "custom-id"),
+                create_context("invocation-1", "string", "value", "custom-id"),
                 "custom-id",
             )
         get_connection.return_value.eval.return_value = 0
         with patch("workflow_context_repository._ttl_seconds", return_value=60):
             with self.assertRaisesRegex(WorkflowContextError, "Context ID 已存在"):
-                create_context("invocation-1", "content", "value", "custom-id")
+                create_context("invocation-1", "string", "value", "custom-id")
+
+    @patch("workflow_context_repository.get_connection")
+    def test_int_list_is_validated_and_stored(self, get_connection):
+        get_connection.return_value.eval.return_value = 1
+        for values in ([], [0, -2, 3]):
+            with self.subTest(values=values), patch("workflow_context_repository._ttl_seconds", return_value=60):
+                create_context("invocation-1", "list-int", values)
+            args = get_connection.return_value.eval.call_args.args
+            mapping = dict(zip(args[3:-1:2], args[4:-1:2]))
+            self.assertEqual(mapping["value_type"], "list-int")
+            self.assertEqual(json.loads(mapping["value"]), values)
+        for values in ([True], [1.0], ["1"]):
+            with self.subTest(values=values), self.assertRaises(WorkflowContextError):
+                create_context("invocation-1", "list-int", values)
 
     @patch("workflow_context_repository.get_connection")
     def test_map_content_is_validated_and_stored(self, get_connection):
         get_connection.return_value.eval.return_value = 1
         with patch("workflow_context_repository._ttl_seconds", return_value=60):
-            create_context("invocation-1", "map-content", {"done": "finished"})
+            create_context("invocation-1", "map-string", {"done": "finished"})
         eval_args = get_connection.return_value.eval.call_args.args
         mapping = dict(zip(eval_args[3:-1:2], eval_args[4:-1:2]))
-        self.assertEqual(mapping["value_type"], "map-content")
+        self.assertEqual(mapping["value_type"], "map-string")
         self.assertEqual(json.loads(mapping["value"]), {"done": "finished"})
         for invalid in [{"": "empty"}, {"valid": 1}]:
             with self.subTest(invalid=invalid), self.assertRaises(WorkflowContextError):
-                create_context("invocation-1", "map-content", invalid)
+                create_context("invocation-1", "map-string", invalid)
 
     @patch("workflow_context_repository.get_connection")
     def test_read_rejects_other_workflow_scope(self, get_connection):
         pipeline = MagicMock()
         pipeline.__enter__.return_value = pipeline
         pipeline.hgetall.return_value = {
-            "value_type": "content",
+            "value_type": "string",
             "value": '"secret"',
             "invocation_id": "invocation-1",
         }
         get_connection.return_value.pipeline.return_value = pipeline
 
         with self.assertRaisesRegex(WorkflowContextError, "Workflow Context 不存在"):
-            read_context("ctx-one", "invocation-2", "content")
+            read_context("ctx-one", "invocation-2", "string")
 
         pipeline.multi.assert_not_called()
 
@@ -77,7 +91,7 @@ class WorkflowContextRepositoryTest(unittest.TestCase):
         pipeline = MagicMock()
         pipeline.__enter__.return_value = pipeline
         pipeline.hgetall.return_value = {
-            "value_type": "content",
+            "value_type": "string",
             "value": '"hello"',
             "invocation_id": "invocation-1",
         }
@@ -93,14 +107,14 @@ class WorkflowContextRepositoryTest(unittest.TestCase):
         pipeline = MagicMock()
         pipeline.__enter__.return_value = pipeline
         pipeline.hgetall.return_value = {
-            "value_type": "content",
+            "value_type": "string",
             "value": '"hello"',
             "invocation_id": "invocation-1",
         }
         get_connection.return_value.pipeline.return_value = pipeline
 
         with patch("workflow_context_repository._ttl_seconds", return_value=90):
-            value = read_context("ctx-one", "invocation-1", "content")
+            value = read_context("ctx-one", "invocation-1", "string")
 
         self.assertEqual(value, "hello")
         pipeline.multi.assert_called_once_with()
@@ -112,14 +126,14 @@ class WorkflowContextRepositoryTest(unittest.TestCase):
         pipeline = MagicMock()
         pipeline.__enter__.return_value = pipeline
         pipeline.hgetall.return_value = {
-            "value_type": "content",
+            "value_type": "string",
             "value": '"before"',
             "invocation_id": "invocation-1",
         }
         get_connection.return_value.pipeline.return_value = pipeline
 
         with patch("workflow_context_repository._ttl_seconds", return_value=120):
-            write_context("ctx-one", "invocation-1", "content", "after")
+            write_context("ctx-one", "invocation-1", "string", "after")
 
         mapping = pipeline.hset.call_args.kwargs["mapping"]
         self.assertEqual(json.loads(mapping["value"]), "after")
@@ -134,16 +148,16 @@ class WorkflowContextRepositoryTest(unittest.TestCase):
                     pipeline = MagicMock()
                     pipeline.__enter__.return_value = pipeline
                     pipeline.hgetall.return_value = {
-                        "value_type": "list-content", "value": '["first","last"]', "invocation_id": owner,
+                        "value_type": "list-string", "value": '["first","last"]', "invocation_id": owner,
                     }
                     get_connection.return_value.pipeline.return_value = pipeline
                     kwargs = {"ancestor_invocation_ids": ("root", "parent")}
                     def run():
                         if operation == "read":
-                            return read_context("ctx-one", "current", "list-content", **kwargs)
+                            return read_context("ctx-one", "current", "list-string", **kwargs)
                         if operation == "write":
-                            return write_context("ctx-one", "current", "list-content", ["new"], **kwargs)
-                        return pop_context("ctx-one", "current", "list-content", **kwargs)
+                            return write_context("ctx-one", "current", "list-string", ["new"], **kwargs)
+                        return pop_context("ctx-one", "current", "list-string", **kwargs)
                     if owner in {"current", "parent", "root"}:
                         value = run()
                         if operation == "read":
@@ -167,9 +181,9 @@ class WorkflowContextRepositoryTest(unittest.TestCase):
         }
         get_connection.return_value.pipeline.return_value = pipeline
         for operation in (
-            lambda: read_context("ctx-one", "child", "list-content", ancestor_invocation_ids=("parent",)),
-            lambda: write_context("ctx-one", "child", "list-content", [], ancestor_invocation_ids=("parent",)),
-            lambda: pop_context("ctx-one", "child", "list-content", ancestor_invocation_ids=("parent",)),
+            lambda: read_context("ctx-one", "child", "list-string", ancestor_invocation_ids=("parent",)),
+            lambda: write_context("ctx-one", "child", "list-string", [], ancestor_invocation_ids=("parent",)),
+            lambda: pop_context("ctx-one", "child", "list-string", ancestor_invocation_ids=("parent",)),
         ):
             with self.assertRaisesRegex(WorkflowContextError, "Workflow Context 类型不匹配"):
                 operation()

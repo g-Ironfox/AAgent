@@ -89,7 +89,7 @@ class WorkflowFormatMigrationTest(unittest.TestCase):
             self.assertNotIn("workflow_nodes", json.loads(path.read_text(encoding="utf8")))
 
     def test_workspace_migration_uses_current_revision_and_does_not_write_in_preview(self):
-        file = {"file_id": "f1", "name": "parent.flow", "content": json.dumps(legacy_workflow()), "revision": 7}
+        file = {"file_id": "f1", "name": "parent.flow", "string": json.dumps(legacy_workflow()), "revision": 7}
         response_list = Mock(); response_list.json.return_value = {"items": [{"file_id": "f1"}]}
         response_file = Mock(); response_file.json.return_value = file
         with patch("requests.get", side_effect=[response_list, response_file]), patch("requests.put") as write:
@@ -100,7 +100,7 @@ class WorkflowFormatMigrationTest(unittest.TestCase):
             payload = write.call_args.kwargs["json"]
             self.assertEqual(payload["revision"], 7)
             self.assertEqual(payload["name"], "parent.flow")
-            self.assertNotIn("workflow_nodes", json.loads(payload["content"]))
+            self.assertNotIn("workflow_nodes", json.loads(payload["string"]))
 
     def test_removed_manager_option_is_rejected_without_network_requests(self):
         with patch("sys.stderr", new_callable=io.StringIO), \

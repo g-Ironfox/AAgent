@@ -3,8 +3,8 @@ import { DATA_TYPES } from './node-contract.js';
 export function toolFromSchema(schema, kind) {
   const workflowType = (value) => DATA_TYPES.has(value?.['x-workflow-port-type'])
     ? value['x-workflow-port-type']
-    : ['number', 'integer'].includes(value?.type) ? 'number'
-      : value?.type === 'array' ? 'list-content' : 'content';
+    : value?.type === 'integer' ? 'int'
+      : value?.type === 'array' ? 'list-string' : 'string';
   const ports = (value, fallback = null) => {
     if (!value || typeof value !== 'object') return [];
     if (value.properties && typeof value.properties === 'object') {
@@ -16,11 +16,11 @@ export function toolFromSchema(schema, kind) {
     name: schema.name, kind,
     input_ports: kind === 'local'
       ? Object.entries(schema.inputSchema?.properties || {}).map(([name, item]) => ({
-        name, type: workflowType(item) === 'number' ? 'number' : 'content',
+        name, type: workflowType(item) === 'int' ? 'int' : 'string',
       }))
       : ports(schema.inputSchema),
     output_ports: kind === 'local'
-      ? schema.outputSchema ? ports(schema.outputSchema, 'output') : [{ name: 'output', type: 'content' }]
+      ? schema.outputSchema ? ports(schema.outputSchema, 'output') : [{ name: 'output', type: 'string' }]
       : ports(schema.outputSchema, 'result'),
   };
 }

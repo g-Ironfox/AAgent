@@ -15,7 +15,7 @@ from workflow_structs import validate_struct_definitions
 from workflow_validator import WorkflowValidationError, validate_workflow
 
 
-def fixture(value_type="list-content", position=None, fixed=False):
+def fixture(value_type="list-string", position=None, fixed=False):
     args = {"value_type": value_type}
     if position is not None:
         args["position"] = position
@@ -37,11 +37,11 @@ def fixture(value_type="list-content", position=None, fixed=False):
         edge("input", "create"), edge("create", "pop"), edge("pop", "body", "loop-out"),
         edge("body", "pop", input_port="loop-in"), edge("pop", "read"), edge("read", "output"),
         edge("input", "create", "workflow:items", "initial-value", value_type),
-        edge("create", "read", "context-id", "context-id", "content"),
+        edge("create", "read", "context-id", "context-id", "string"),
         edge("read", "output", "value-out", "workflow:remaining", value_type),
     ]
     if not fixed:
-        connections.append(edge("create", "pop", "context-id", "context-id", "content"))
+        connections.append(edge("create", "pop", "context-id", "context-id", "string"))
     return {"schema_version": "2.0", "name": "pop_test", "input_ports": inputs, "output_ports": outputs,
             "nodes": nodes, "connections": connections}
 
@@ -55,7 +55,7 @@ def mock_pipeline(stored):
 
 class WhilePopValidationTest(unittest.TestCase):
     def test_valid_lists_and_defaults(self):
-        for kind in ("list-content",):
+        for kind in ("list-string", "list-int"):
             for position in (None, "start", "end"):
                 for fixed in (False, True):
                     with self.subTest(kind=kind, position=position, fixed=fixed):
@@ -68,7 +68,7 @@ class WhilePopValidationTest(unittest.TestCase):
 
     def test_invalid_configuration_and_input_types(self):
         for changes in (
-            {"value_type": "content"}, {"value_type": "map-content"}, {"value_type": "list-struct:unknown"},
+            {"value_type": "string"}, {"value_type": "map-string"}, {"value_type": "list-struct:unknown"},
             {"position": "middle"}, {"context_id_source": "invalid"},
             {"context_id_source": "fixed"}, {"context_id_source": "fixed", "context_id": "   "},
         ):
@@ -77,8 +77,8 @@ class WhilePopValidationTest(unittest.TestCase):
                 graph["nodes"][2]["arguments"].update(changes)
                 validate_workflow(graph)
         graph = fixture()
-        graph["connections"][-1]["type"] = "list-content"
-        with self.assertRaisesRegex(WorkflowValidationError, "requires content"):
+        graph["connections"][-1]["type"] = "list-string"
+        with self.assertRaisesRegex(WorkflowValidationError, "requires string"):
             validate_workflow(graph)
         graph = fixture()
         graph["connections"].pop()
@@ -96,7 +96,7 @@ class WhilePopValidationTest(unittest.TestCase):
 
 class PopContextTest(unittest.TestCase):
     def setUp(self):
-        self.stored = {"value_type": "list-content", "value": '["a","b"]', "invocation_id": "run"}
+        self.stored = {"value_type": "list-string", "value": '["a","b"]', "invocation_id": "run"}
         self.pipeline = mock_pipeline(self.stored)
         self.client = MagicMock()
         self.client.pipeline.return_value = self.pipeline
@@ -108,7 +108,7 @@ class PopContextTest(unittest.TestCase):
         for position, item, remaining in (("end", "b", ["a"]), ("start", "a", ["b"])):
             with self.subTest(position=position), patch("workflow_context_repository._ttl_seconds", return_value=120):
                 self.pipeline.reset_mock()
-                self.assertEqual(pop_context("queue", "run", "list-content", position), (True, item))
+                self.assertEqual(pop_context("queue", "run", "list-string", position), (True, item))
                 mapping = self.pipeline.hset.call_args.kwargs["mapping"]
                 self.assertEqual(json.loads(mapping["value"]), remaining)
                 self.assertIn("updated_at", mapping)
@@ -119,23 +119,23 @@ class PopContextTest(unittest.TestCase):
 
     def test_empty_list_and_falsey_item_are_distinct(self):
         self.stored["value"] = '[]'
-        self.assertEqual(pop_context("queue", "run", "list-content"), (False, None))
+        self.assertEqual(pop_context("queue", "run", "list-string"), (False, None))
         self.pipeline.hset.assert_not_called()
         self.pipeline.execute.assert_called_once()
         self.stored["value"] = '[""]'
-        self.assertEqual(pop_context("queue", "run", "list-content"), (True, ""))
+        self.assertEqual(pop_context("queue", "run", "list-string"), (True, ""))
         self.assertEqual(json.loads(self.pipeline.hset.call_args.kwargs["mapping"]["value"]), [])
 
     def test_conflict_retries_using_latest_list(self):
         self.pipeline.hgetall.side_effect = [dict(self.stored), {**self.stored, "value": '["a","new"]'}]
         self.pipeline.execute.side_effect = [redis.WatchError(), []]
-        self.assertEqual(pop_context("queue", "run", "list-content"), (True, "new"))
+        self.assertEqual(pop_context("queue", "run", "list-string"), (True, "new"))
         self.assertEqual(self.pipeline.watch.call_count, 2)
 
     def test_conflict_rechecks_an_empty_list(self):
         self.pipeline.hgetall.side_effect = [{**self.stored, "value": '[]'}, dict(self.stored)]
         self.pipeline.execute.side_effect = [redis.WatchError(), []]
-        self.assertEqual(pop_context("queue", "run", "list-content"), (True, "b"))
+        self.assertEqual(pop_context("queue", "run", "list-string"), (True, "b"))
 
     def test_invalid_context_or_value_never_mutates(self):
         for changes in ({"invocation_id": "other"}, {"value_type": "list-message"},
@@ -145,15 +145,15 @@ class PopContextTest(unittest.TestCase):
                 self.pipeline.hgetall.side_effect = None
                 self.pipeline.hgetall.return_value = {**self.stored, **changes}
                 with self.assertRaises(WorkflowContextError):
-                    pop_context("queue", "run", "list-content")
+                    pop_context("queue", "run", "list-string")
                 self.pipeline.multi.assert_not_called()
         self.pipeline.hgetall.return_value = {}
         with self.assertRaises(WorkflowContextError):
-            pop_context("queue", "run", "list-content")
+            pop_context("queue", "run", "list-string")
 
     def test_struct_list_is_validated_before_pop(self):
         defs = validate_struct_definitions([{"id": "task", "name": "Task", "color": "#123456",
-            "fields": [{"name": "name", "type": "content", "required": True}]}])
+            "fields": [{"name": "name", "type": "string", "required": True}]}])
         self.stored.update(value_type="list-struct:task", value='[{"name":"first"},{"name":"last"}]')
         self.assertEqual(pop_context("queue", "run", "list-struct:task", struct_definitions=defs), (True, {"name": "last"}))
         self.stored["value"] = '[{}]'
@@ -163,11 +163,11 @@ class PopContextTest(unittest.TestCase):
     def test_redis_failure_is_wrapped(self):
         self.pipeline.execute.side_effect = redis.ConnectionError("offline")
         with self.assertRaises(WorkflowContextError):
-            pop_context("queue", "run", "list-content")
+            pop_context("queue", "run", "list-string")
 
 
 class WhilePopExecutionTest(unittest.TestCase):
-    def execute(self, values, position=None, fixed=False, append_during_body=False, kind="list-content"):
+    def execute(self, values, position=None, fixed=False, append_during_body=False, kind="list-string"):
         original_values = copy.deepcopy(values)
         graph = fixture(kind, position, fixed)
         validate_workflow(graph)

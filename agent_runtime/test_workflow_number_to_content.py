@@ -12,24 +12,24 @@ from test_support import run_scheduled_workflow
 def fixture():
     return {
         "schema_version": "2.0", "name": "number_to_content",
-        "input_ports": [{"name": "value", "type": "number"}],
-        "output_ports": [{"name": "text", "type": "content"}],
+        "input_ports": [{"name": "value", "type": "int"}],
+        "output_ports": [{"name": "text", "type": "string"}],
         "nodes": [
             {"id": "input", "type": "input", "workflowPorts": [
-                {"id": "workflow:value", "name": "value", "type": "number"}]},
+                {"id": "workflow:value", "name": "value", "type": "int"}]},
             {"id": "convert", "type": "number_to_content", "arguments": {}},
             {"id": "output", "type": "output", "workflowPorts": [
-                {"id": "workflow:text", "name": "text", "type": "content"}]},
+                {"id": "workflow:text", "name": "text", "type": "string"}]},
         ],
         "connections": [
             {"id": "in-control", "fromId": "input", "fromPortId": "control-out",
              "toId": "convert", "toPortId": "control-in", "type": "control"},
             {"id": "in-data", "fromId": "input", "fromPortId": "workflow:value",
-             "toId": "convert", "toPortId": "number-in", "type": "number"},
+             "toId": "convert", "toPortId": "number-in", "type": "int"},
             {"id": "out-control", "fromId": "convert", "fromPortId": "control-out",
              "toId": "output", "toPortId": "control-in", "type": "control"},
             {"id": "out-data", "fromId": "convert", "fromPortId": "content-out",
-             "toId": "output", "toPortId": "workflow:text", "type": "content"},
+             "toId": "output", "toPortId": "workflow:text", "type": "string"},
         ],
     }
 
@@ -66,13 +66,13 @@ class WorkflowNumberToContentTest(unittest.TestCase):
     def test_ports_are_fixed_and_typed(self):
         node = {"type": "number_to_content", "arguments": {}}
         self.assertEqual(data_ports_for_node(node, [], []), ({"number-in"}, {"content-out"}))
-        self.assertEqual(data_type_for_port(node, "number-in"), "number")
-        self.assertEqual(data_type_for_port(node, "content-out"), "content")
+        self.assertEqual(data_type_for_port(node, "number-in"), "int")
+        self.assertEqual(data_type_for_port(node, "content-out"), "string")
         self.assertIsNone(data_type_for_port(node, "unknown"))
 
     def test_wrong_edge_types_ports_and_arguments_are_rejected(self):
         for edge_index, key, value in (
-            (1, "type", "content"), (3, "type", "number"),
+            (1, "type", "string"), (3, "type", "int"),
             (1, "toPortId", "content-in"), (3, "fromPortId", "number-out"),
         ):
             with self.subTest(edge_index=edge_index, key=key, value=value):
@@ -81,7 +81,7 @@ class WorkflowNumberToContentTest(unittest.TestCase):
                 with self.assertRaises(WorkflowValidationError):
                     validate_workflow(workflow)
         workflow = fixture()
-        workflow["nodes"][1]["arguments"] = {"value_type": "number"}
+        workflow["nodes"][1]["arguments"] = {"value_type": "int"}
         with self.assertRaises(WorkflowValidationError):
             validate_workflow(workflow)
 

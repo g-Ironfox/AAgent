@@ -123,7 +123,7 @@ class SchedulerTest(unittest.TestCase):
     @patch('main.enqueue_terminal_input')
     def test_terminal_event_buffers_its_content(self, enqueue, sync):
         client = Mock()
-        event = {'type': 'terminal_message', 'terminal_id': 'public-terminal', 'content': 'hello'}
+        event = {'type': 'terminal_message', 'terminal_id': 'public-terminal', 'string': 'hello'}
         main.handle_external_event(client, json.dumps(event))
         enqueue.assert_called_once_with(client, 'public-terminal', 'hello')
         sync.assert_called_once_with(enqueue.return_value)

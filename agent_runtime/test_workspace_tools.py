@@ -62,8 +62,8 @@ class WorkspaceToolsTest(unittest.TestCase):
         })
 
     def test_main_candidate_tool_reads_with_acl_and_never_writes(self):
-        current = {"name": "example-main.flow", "content": "{}", "revision": 3}
-        expected = {"status": "rejected", "content": "", "error": "test", "name": current["name"], "revision": 3}
+        current = {"name": "example-main.flow", "string": "{}", "revision": 3}
+        expected = {"status": "rejected", "string": "", "error": "test", "name": current["name"], "revision": 3}
         with patch.object(workspace_tools, "_request", return_value=current) as request, \
                 patch("workflow_evolution.prepare_main_update", return_value=expected) as prepare:
             actual = workspace_tools.prepare_workspace_main_update("main/id", 3, "candidate")
@@ -76,9 +76,9 @@ class WorkspaceToolsTest(unittest.TestCase):
         with patch.object(workspace_tools.requests, "request") as request:
             request.side_effect = [
                 self.response({"items": [], "revision": 4}),
-                self.response({"file_id": "a/b", "name": "note", "content": "x", "revision": 3}),
-                self.response({"file_id": "new", "name": "note", "content": "x", "revision": 1}),
-                self.response({"file_id": "a/b", "name": "note", "content": "y", "revision": 4}),
+                self.response({"file_id": "a/b", "name": "note", "string": "x", "revision": 3}),
+                self.response({"file_id": "new", "name": "note", "string": "x", "revision": 1}),
+                self.response({"file_id": "a/b", "name": "note", "string": "y", "revision": 4}),
                 self.response({"deleted": True, "file_id": "a/b"}),
             ]
 
@@ -94,9 +94,9 @@ class WorkspaceToolsTest(unittest.TestCase):
             self.assertEqual(request.call_args_list[1].args[:2], (
                 "GET", "http://workspace.test/api/workspaces/workspace-1/files/a%2Fb",
             ))
-            self.assertEqual(request.call_args_list[2].kwargs["json"], {"name": "note", "content": "x"})
+            self.assertEqual(request.call_args_list[2].kwargs["json"], {"name": "note", "string": "x"})
             self.assertEqual(request.call_args_list[3].kwargs["json"], {
-                "name": "note", "content": "y", "revision": 3,
+                "name": "note", "string": "y", "revision": 3,
             })
             self.assertEqual(request.call_args_list[4].kwargs["params"], {"revision": 4})
 

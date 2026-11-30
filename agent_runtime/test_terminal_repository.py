@@ -11,9 +11,9 @@ class TerminalRepositoryTest(unittest.TestCase):
     @patch("terminal_repository.get_terminal_collection")
     def test_output_is_saved_as_plain_terminal_message(self, get_collection):
         collection = get_collection.return_value
-        result = append_terminal_output("  原样保留\n第二行  ", "terminal-1")
+        result = append_terminal_output("  原样保留\n第二�? ", "terminal-1")
         document = collection.insert_one.call_args.args[0]
-        self.assertEqual(document["content"], "  原样保留\n第二行  ")
+        self.assertEqual(document["string"], "  原样保留\n第二�? ")
         self.assertEqual(document["role"], "assistant")
         self.assertEqual(document["created_at"].tzinfo, timezone.utc)
         self.assertNotIn("event_type", document)

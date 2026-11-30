@@ -15,16 +15,17 @@ export function bindStructureInspector(node, context) {
   if (node.type === 'foreach') bindForeach(node, context);
   if (node.type === 'list_get') bindListGet(node, context);
   if (node.type === 'list_slice') bindListSlice(node, context);
-  if (['context_create', 'context_read', 'context_write', 'session_create', 'session_read', 'session_write', 'while_pop', 'list_length', 'list_get', 'list_slice'].includes(node.type)) bindContext(node, context);
+  if (['context_create', 'context_read', 'context_write', 'while_pop', 'list_length', 'list_get', 'list_slice'].includes(node.type)) bindContext(node, context);
 }
 
 
 function localStructs() { return state.metadata?.structs || []; }
 
-function addTypeOptions(select, { includeBuiltin = false, includeStructLists = false } = {}) {
+function addTypeOptions(select, { includeBuiltin = false, includeStructLists = false, includeInt = false } = {}) {
   const existing = new Set([...select.options].map((option) => option.value));
+  if (includeInt && !existing.has('int')) select.add(new Option('int', 'int'));
   if (includeBuiltin) {
-    for (const type of ['content', 'number', 'map-content', 'list-content']) {
+    for (const type of ['string', 'int', 'map-string', 'list-string', 'list-int']) {
       if (!existing.has(type)) select.add(new Option(type, type));
     }
   }
@@ -269,6 +270,7 @@ function bindConstructContent(node, context) {
 
 function bindConstructList(node, context) {
   const typeField = context.elements.inspectorContent.querySelector('[data-field="item_type"]');
+  addTypeOptions(typeField, { includeInt: true });
   addTypeOptions(typeField);
   const countField = context.elements.inspectorContent.querySelector('[data-field="initial_value_count"]');
   typeField.value = node.item_type;
@@ -287,6 +289,7 @@ function bindConstructList(node, context) {
 
 function bindForeach(node, context) {
   const typeField = context.elements.inspectorContent.querySelector('[data-field="item_type"]');
+  addTypeOptions(typeField, { includeInt: true });
   addTypeOptions(typeField);
   typeField.value = node.item_type;
   typeField.addEventListener('change', () => {
@@ -297,6 +300,7 @@ function bindForeach(node, context) {
 
 function bindListAppend(node, context) {
   const typeField = context.elements.inspectorContent.querySelector('[data-field="item_type"]');
+  addTypeOptions(typeField, { includeInt: true });
   addTypeOptions(typeField);
   typeField.value = node.item_type;
   typeField.addEventListener('change', () => {
@@ -413,7 +417,7 @@ function bindDeserializeJson(node, context) {
   node.outputs.forEach((output, index) => {
     const row = document.createElement('div');
     row.className = 'json-output-row';
-    row.innerHTML = '<span class="route-index"></span><input data-output-key maxlength="80" aria-label="JSON 键"><select data-output-type aria-label="输出类型"><option value="content">content</option><option value="number">number</option><option value="list-content">list-content</option></select><button type="button" class="branch-delete" title="删除输出">×</button>';
+    row.innerHTML = '<span class="route-index"></span><input data-output-key maxlength="80" aria-label="JSON 键"><select data-output-type aria-label="输出类型"><option value="string">string</option><option value="int">int</option><option value="list-string">list-string</option><option value="list-int">list-int</option></select><button type="button" class="branch-delete" title="删除输出">×</button>';
     row.querySelector('.route-index').textContent = String(index + 1).padStart(2, '0');
     const keyField = row.querySelector('[data-output-key]');
     const typeField = row.querySelector('[data-output-type]');
@@ -442,7 +446,7 @@ function bindDeserializeJson(node, context) {
   context.elements.inspectorContent.querySelector('[data-add-json-output]').addEventListener('click', () => {
     let suffix = node.outputs.length + 1;
     while (node.outputs.some((output) => output.key === `value${suffix}`)) suffix += 1;
-    node.outputs.push({ key: `value${suffix}`, type: 'content' });
+    node.outputs.push({ key: `value${suffix}`, type: 'string' });
     commitStructureChange(node, context);
   });
 }

@@ -58,7 +58,7 @@ class AlfworldBundleTest(unittest.TestCase):
             checkpoint_seq, process_id=process_id, workflow_name=file["name"]
         )
         process = build_workflow_process(
-            json.loads(file["content"]), {}, file["file_id"], file["name"],
+            json.loads(file["string"]), {}, file["file_id"], file["name"],
             terminal, file["permissions"],
             process_id=process_id,
             workspace_id=workspace["workspace_id"],
@@ -110,7 +110,7 @@ class AlfworldBundleTest(unittest.TestCase):
                 # Local examples may have explicitly bound model/file IDs;
                 # those values can differ, but their graph must still match.
                 document = json.loads(content)
-                expected = copy.deepcopy(item["content"])
+                expected = copy.deepcopy(item["string"])
                 bindings = _deployment_bindings(document)
                 for node in expected["nodes"]:
                     if node["id"] in bindings:
@@ -123,26 +123,26 @@ class AlfworldBundleTest(unittest.TestCase):
                 experiment_workflow = json.loads(experiment.read_text(encoding="utf-8"))
                 validate_workflow(experiment_workflow)
                 parse_workflow(experiment_workflow)
-                validate_workflow(item["content"])
-                parse_workflow(item["content"])
-                self.assertFalse(any(n["type"] == "json_tool" for n in item["content"]["nodes"]))
+                validate_workflow(item["string"])
+                parse_workflow(item["string"])
+                self.assertFalse(any(n["type"] == "json_tool" for n in item["string"]["nodes"]))
                 if item["role"] != "bootstrap":
-                    self.assertFalse(any(n["type"] in ("read_terminal_queue", "output_to_terminal") for n in item["content"]["nodes"]))
+                    self.assertFalse(any(n["type"] in ("read_terminal_queue", "output_to_terminal") for n in item["string"]["nodes"]))
             else:
-                self.assertEqual(content, item["content"])
+                self.assertEqual(content, item["string"])
             installed = self.checkpoint_file(self.by_role[item["role"]]["file_id"])
             self.assertEqual(installed["permissions"], item["permissions"])
-            self.assertNotIn("REPLACE_WITH_", installed["content"])
-            self.assertNotIn("UNBOUND_", installed["content"])
-        self.assertEqual(self.checkpoint_file(self.by_role["main"]["file_id"])["content"],
-                         self.checkpoint_file(self.by_role["stable"]["file_id"])["content"])
+            self.assertNotIn("REPLACE_WITH_", installed["string"])
+            self.assertNotIn("UNBOUND_", installed["string"])
+        self.assertEqual(self.checkpoint_file(self.by_role["main"]["file_id"])["string"],
+                         self.checkpoint_file(self.by_role["stable"]["file_id"])["string"])
         with self.assertRaisesRegex(ValueError, "will not be overwritten"):
             install_bundle(self.admin_api, "test-model")
 
     def test_terminal_roundtrip_retains_reasoning_records_real_outcome_and_learns(self):
         llm = Mock(side_effect=[("look", "search first", []), ("clean apple 1 with sinkbasin 1", "wash it", []),
                                 ("# ALFWorld experience\nUse sinkbasin to clean.", "", [])])
-        writes_before = {role: self.checkpoint_file(self.by_role[role]["file_id"])["content"]
+        writes_before = {role: self.checkpoint_file(self.by_role[role]["file_id"])["string"]
                          for role in ("main", "stable", "bootstrap", "iterator")}
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
             root = self.start()
@@ -154,7 +154,7 @@ class AlfworldBundleTest(unittest.TestCase):
             self.observe(root, 1)
             # Result/attempt history is already durable while awaiting the next observation.
             progress = next(f for f in self.workspace_files(root) if "-run-" in f["name"])
-            progress = json.loads(self.workspace_file(root, progress["file_id"])["content"])
+            progress = json.loads(self.workspace_file(root, progress["file_id"])["string"])
             self.assertEqual(len(progress["events"]), 4)
             final_observation, _ = self.observe(root, 2, done=True, success=True, reason="success")
         saved, record = self.record(root)
@@ -171,8 +171,8 @@ class AlfworldBundleTest(unittest.TestCase):
         history = llm.call_args_list[1].args[0]
         self.assertEqual([m["role"] for m in history], ["system", "user", "assistant", "user"])
         self.assertEqual(history[2]["reasoning_content"], "search first")
-        self.assertIn(INITIAL_EXPERIENCE, history[0]["content"])
-        review_record = json.loads(llm.call_args_list[2].args[0][1]["content"].split("本轮记录（JSON）：\n", 1)[1])
+        self.assertIn(INITIAL_EXPERIENCE, history[0]["string"])
+        review_record = json.loads(llm.call_args_list[2].args[0][1]["string"].split("本轮记录（JSON）：\n", 1)[1])
         self.assertEqual(json.loads(review_record["result"]), final_observation)
         self.assertEqual(record["iterator_status"], "completed")
         self.assertEqual([a["text"] for a in self.actions()], ["look", "clean apple 1 with sinkbasin 1"])
@@ -180,7 +180,7 @@ class AlfworldBundleTest(unittest.TestCase):
         for call in self.output.call_args_list:
             self.assertEqual(call.kwargs["terminal_id"], root["terminal_id"])
         for role, content in writes_before.items():
-            self.assertEqual(self.final_file(self.by_role[role]["file_id"])["content"], content)
+            self.assertEqual(self.final_file(self.by_role[role]["file_id"])["string"], content)
         writes = [(name, args["file_id"]) for name, tool, args in self.executed if tool == "workspace.update_file"]
         self.assertTrue(any(name.endswith("-iterator.flow") and target == self.by_role["experience"]["file_id"] for name, target in writes))
         self.assertFalse(any(name.endswith("-main.flow") for name, _ in writes))
@@ -224,8 +224,8 @@ class AlfworldBundleTest(unittest.TestCase):
         self.assertEqual(llm.call_args_list[1].args[0], llm.call_args_list[2].args[0])
         self.assertEqual([a["step"] for a in self.actions()], [0, 1])
         self.assertIn("broken current", task["error"])
-        self.assertEqual(self.final_file(self.by_role["main"]["file_id"])["content"],
-                         self.final_file(self.by_role["stable"]["file_id"])["content"])
+        self.assertEqual(self.final_file(self.by_role["main"]["file_id"])["string"],
+                         self.final_file(self.by_role["stable"]["file_id"])["string"])
 
     def test_stable_failure_stops_and_reports_error_without_duplicate_attempt(self):
         llm = Mock(side_effect=[RuntimeError("provider failed at stable"), ("# failure evidence only", "", [])])
@@ -253,7 +253,7 @@ class AlfworldBundleTest(unittest.TestCase):
         saved, record = self.record(root)
         self.assertEqual(record["iterator_status"], "failed")
         self.assertTrue(json.loads(saved["result"]["result"])["success"])
-        self.assertEqual(self.final_file(self.by_role["experience"]["file_id"])["content"], INITIAL_EXPERIENCE)
+        self.assertEqual(self.final_file(self.by_role["experience"]["file_id"])["string"], INITIAL_EXPERIENCE)
 
     def test_long_episode_records_deltas_once_and_stays_under_file_limit(self):
         turns = 12
@@ -271,7 +271,7 @@ class AlfworldBundleTest(unittest.TestCase):
         self.assertEqual([e["reasoning"] for e in events if e["type"] == "turn"], reasoning)
         self.assertTrue(all("history" not in e and "outcome" not in e for e in events))
         # Read the actual file payload, including workspace metadata, not a size estimate.
-        content = self.final_file(saved["result"]["record_file_id"])["content"]
+        content = self.final_file(saved["result"]["record_file_id"])["string"]
         self.assertLess(len(content), 150_000)
         self.assertNotIn("workspace_changes", record)
         for step in range(turns):
@@ -279,7 +279,7 @@ class AlfworldBundleTest(unittest.TestCase):
         # Every intermediate write is subject to the real FileRequest 1M-character check.
         self.assertEqual(record["iterator_status"], "completed")
         self.assertEqual(len(llm.call_args_list[turns - 1].args[0]), 2 * turns)
-        review = llm.call_args_list[-1].args[0][1]["content"]
+        review = llm.call_args_list[-1].args[0][1]["string"]
         for step in range(turns):
             self.assertEqual(review.count('reasoning-%02d:' % step), 1)
 

@@ -22,16 +22,16 @@ def empty_workflow(name="Parent"):
 def add_child_call(workflow, name="Child.flow"):
     node = {"id": "call-child", "type": "spawn_and_wait_subprocess", "arguments": {}}
     workflow["nodes"].insert(1, node)
-    workflow["input_ports"] = [{"name": name, "type": "content"} for name in ("file", "arguments")]
-    workflow["output_ports"] = [{"name": "result", "type": "content"}]
+    workflow["input_ports"] = [{"name": name, "type": "string"} for name in ("file", "arguments")]
+    workflow["output_ports"] = [{"name": "result", "type": "string"}]
     workflow["nodes"][0]["workflowPorts"] = [{"id": "workflow:" + p["name"], **p} for p in workflow["input_ports"]]
     workflow["nodes"][-1]["workflowPorts"] = [{"id": "workflow:" + p["name"], **p} for p in workflow["output_ports"]]
     workflow["connections"][0]["toId"] = node["id"]
     for source, output, target, input_port, kind in [
         (node["id"], "control-out", "out", "control-in", "control"),
-        ("in", "workflow:file", node["id"], "workflow-file", "content"),
-        ("in", "workflow:arguments", node["id"], "arguments-json", "content"),
-        (node["id"], "result-json", "out", "workflow:result", "content"),
+        ("in", "workflow:file", node["id"], "workflow-file", "string"),
+        ("in", "workflow:arguments", node["id"], "arguments-json", "string"),
+        (node["id"], "result-json", "out", "workflow:result", "string"),
     ]:
         workflow["connections"].append({"fromId": source, "fromPortId": output, "toId": target, "toPortId": input_port, "type": kind})
     return node
@@ -102,11 +102,11 @@ class SubprocessWorkflowTest(unittest.TestCase):
     def branched_parent(self):
         doc = copy.deepcopy(self.parent)
         doc["nodes"].append({"id": "error-out", "type": "output", "workflowPorts": [
-            {"id": "workflow:result", "name": "result", "type": "content"}
+            {"id": "workflow:result", "name": "result", "type": "string"}
         ]})
         doc["connections"] += [
             {"fromId": "call-child", "fromPortId": "error-out", "toId": "error-out", "toPortId": "control-in", "type": "control"},
-            {"fromId": "call-child", "fromPortId": "error-json", "toId": "error-out", "toPortId": "workflow:result", "type": "content"},
+            {"fromId": "call-child", "fromPortId": "error-json", "toId": "error-out", "toPortId": "workflow:result", "type": "string"},
         ]
         return doc
 
@@ -118,16 +118,16 @@ class SubprocessWorkflowTest(unittest.TestCase):
         for source, target in (("error-json", "out"), ("result-json", "error-out")):
             bad = copy.deepcopy(doc)
             target_edge = next(edge for edge in bad["connections"]
-                               if edge["toId"] == target and edge["type"] == "content")
+                               if edge["toId"] == target and edge["type"] == "string")
             target_edge["fromPortId"] = source
             with self.assertRaisesRegex(WorkflowValidationError, "crosses lifecycle boundary"):
                 validate_workflow(bad)
 
     def test_unhandled_subprocess_call_remains_valid_in_linear_loop_body(self):
         doc = copy.deepcopy(self.parent)
-        doc["input_ports"].append({"name": "items", "type": "list-content"})
-        doc["nodes"][0]["workflowPorts"].append({"id": "workflow:items", "name": "items", "type": "list-content"})
-        doc["nodes"].append({"id": "loop", "type": "foreach", "arguments": {"item_type": "content"}})
+        doc["input_ports"].append({"name": "items", "type": "list-string"})
+        doc["nodes"][0]["workflowPorts"].append({"id": "workflow:items", "name": "items", "type": "list-string"})
+        doc["nodes"].append({"id": "loop", "type": "foreach", "arguments": {"item_type": "string"}})
         doc["connections"] = [edge for edge in doc["connections"]
                               if edge["type"] != "control" and edge["fromPortId"] != "result-json"]
         for source, output, target, port, kind in [
@@ -135,7 +135,7 @@ class SubprocessWorkflowTest(unittest.TestCase):
             ("loop", "loop-out", "call-child", "control-in", "control"),
             ("call-child", "control-out", "loop", "loop-in", "control"),
             ("loop", "control-out", "out", "control-in", "control"),
-            ("in", "workflow:items", "loop", "list-in", "list-content"),
+            ("in", "workflow:items", "loop", "list-in", "list-string"),
         ]:
             doc["connections"].append({"fromId": source, "fromPortId": output, "toId": target, "toPortId": port, "type": kind})
         validate_workflow(doc)
@@ -182,7 +182,7 @@ class SubprocessWorkflowTest(unittest.TestCase):
         self.read.assert_called_once_with("其他文件.flow")
 
     def test_arguments_are_validated_against_current_target_and_copied_to_input(self):
-        ports = [{"name": "items", "type": "list-content"}, {"name": "limit", "type": "number"}]
+        ports = [{"name": "items", "type": "list-string"}, {"name": "limit", "type": "int"}]
         self.read.return_value[0]["input_ports"] = ports
         self.set_inputs(arguments=json.dumps({"items": ['引号"', "换行\n"], "limit": 3}))
         child = self.execute().child_process
@@ -190,7 +190,7 @@ class SubprocessWorkflowTest(unittest.TestCase):
         self.assertEqual(self.graph[1]["data_inputs"]["arguments-json"][2], json.dumps(child.input))
 
     def test_unknown_argument_and_wrong_types_fail_before_child_creation(self):
-        self.read.return_value[0]["input_ports"] = [{"name": "count", "type": "number"}]
+        self.read.return_value[0]["input_ports"] = [{"name": "count", "type": "int"}]
         for arguments in ('{"other": 1}', '{"count": "bad"}', '{"count": true}', '{"count": NaN}'):
             with self.subTest(arguments=arguments):
                 self.set_inputs(arguments=arguments)
@@ -198,7 +198,7 @@ class SubprocessWorkflowTest(unittest.TestCase):
                     self.execute()
 
     def test_missing_optional_arguments_remain_unset(self):
-        self.read.return_value[0]["input_ports"] = [{"name": "count", "type": "number"}]
+        self.read.return_value[0]["input_ports"] = [{"name": "count", "type": "int"}]
         self.assertEqual(self.execute().child_process.input, {"count": None})
 
     def test_invalid_call_inputs_fail_before_loading_target(self):
@@ -244,7 +244,7 @@ class SubprocessWorkflowTest(unittest.TestCase):
         self.read.assert_not_called()
 
     def test_interface_mismatch_enters_error_branch_without_creating_child(self):
-        self.read.return_value[0]["input_ports"] = [{"name": "count", "type": "number"}]
+        self.read.return_value[0]["input_ports"] = [{"name": "count", "type": "int"}]
         for arguments in ('{"other": 1}', '{"count": "bad"}', '{"count": true}', '{"count": NaN}'):
             with self.subTest(arguments=arguments):
                 self.graph = parse_workflow(self.branched_parent())

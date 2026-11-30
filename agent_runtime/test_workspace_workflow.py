@@ -12,19 +12,19 @@ from workflow_nodes import current_workflow_process
 def echo_workflow():
     return {
         "schema_version": "2.0",
-        "input_ports": [{"name": "content", "type": "content"}],
-        "output_ports": [{"name": "content", "type": "content"}],
+        "input_ports": [{"name": "string", "type": "string"}],
+        "output_ports": [{"name": "string", "type": "string"}],
         "nodes": [
             {"id": "in", "type": "input", "workflowPorts": [
-                {"id": "workflow:content", "name": "content", "type": "content"},
+                {"id": "workflow:content", "name": "string", "type": "string"},
             ]},
             {"id": "out", "type": "output", "workflowPorts": [
-                {"id": "workflow:content", "name": "content", "type": "content"},
+                {"id": "workflow:content", "name": "string", "type": "string"},
             ]},
         ],
         "connections": [
             {"id": "control", "fromId": "in", "fromPortId": "control-out", "toId": "out", "toPortId": "control-in", "type": "control"},
-            {"id": "data", "fromId": "in", "fromPortId": "workflow:content", "toId": "out", "toPortId": "workflow:content", "type": "content"},
+            {"id": "data", "fromId": "in", "fromPortId": "workflow:content", "toId": "out", "toPortId": "workflow:content", "type": "string"},
         ],
     }
 
@@ -64,7 +64,7 @@ class WorkspaceWorkflowTest(unittest.TestCase):
         self.read.side_effect = [self.response({"items": [
             {"file_id": "wrong-id", "name": "Other.flow"},
             {"file_id": "child-id", "name": "Child.flow"},
-        ]}), self.response({"content": json.dumps(workflow)})]
+        ]}), self.response({"string": json.dumps(workflow)})]
         loaded, permissions = _read_workspace_workflow_record_by_name("Child.flow")
         self.assertEqual(loaded, workflow)
         self.assertEqual(permissions, {
@@ -84,7 +84,7 @@ class WorkspaceWorkflowTest(unittest.TestCase):
     def test_updates_and_checkpoint_restores_are_loaded_each_time(self):
         self.read.side_effect = [response for value in ("before", "edited", "restored")
                                 for response in (self.listing(), self.response({
-                                    "content": json.dumps({"description": value})}))]
+                                    "string": json.dumps({"description": value})}))]
         values = [_read_workspace_workflow_record_by_name("Child.flow")[0]["description"]
                   for _ in range(3)]
         self.assertEqual(values, ["before", "edited", "restored"])
@@ -122,7 +122,7 @@ class WorkspaceWorkflowTest(unittest.TestCase):
     def test_invalid_file_content_fails_clearly(self):
         for content in ("broken", "[]", "null", "123", 123, None):
             with self.subTest(content=content):
-                self.read.side_effect = [self.listing(), self.response({"content": content})]
+                self.read.side_effect = [self.listing(), self.response({"string": content})]
                 with self.assertRaises(WorkflowParseError):
                     _read_workspace_workflow_record_by_name("Child.flow")
 
@@ -138,7 +138,7 @@ class WorkspaceWorkflowTest(unittest.TestCase):
 
     def test_file_id_is_url_encoded(self):
         self.read.side_effect = [self.listing("child/id with space"),
-                                 self.response({"content": "{}"})]
+                                 self.response({"string": "{}"})]
         _read_workspace_workflow_record_by_name("Child.flow")
         self.assertEqual(
             self.read.call_args.args[0],
@@ -155,7 +155,7 @@ class WorkspaceWorkflowTest(unittest.TestCase):
         permissions = {"runtime": {"read": 4, "write": 2},
                        "required": {"read": 1, "write": 1}}
         self.read.side_effect = [self.listing(), self.response({
-            "content": json.dumps(workflow), "permissions": permissions,
+            "string": json.dumps(workflow), "permissions": permissions,
         })]
         loaded, loaded_permissions = _read_workspace_workflow_record_by_name("Child.flow")
         self.assertEqual(loaded, workflow)

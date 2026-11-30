@@ -51,7 +51,7 @@ class ToolCallCompatibilityTest(unittest.TestCase):
     def response(self, tool_calls=None):
         response = Mock(status_code=200)
         response.json.return_value = {"choices": [{"message": {
-            "content": "answer", "tool_calls": tool_calls or [],
+            "string": "answer", "tool_calls": tool_calls or [],
         }}]}
         return response
 
@@ -161,7 +161,7 @@ class ToolCallCompatibilityTest(unittest.TestCase):
                 "name": alias, "arguments": arguments,
             })
             self.assertEqual(payload["messages"][2]["tool_call_id"], "call-1")
-            self.assertEqual(payload["messages"][2]["content"], "file text")
+            self.assertEqual(payload["messages"][2]["string"], "file text")
             return self.response()
         with patch("llm.requests.post", side_effect=post):
             _, _, calls = openai_llm_api(messages, "deepseek-flash", "https://example.test", "secret", tools)

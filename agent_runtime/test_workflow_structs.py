@@ -9,8 +9,9 @@ from workflow_validator import WorkflowValidationError, _validate_workflow_schem
 def definitions():
     return validate_struct_definitions([
         {"id": "profile", "name": "Profile", "color": "#3A7D68", "fields": [
-            {"name": "name", "type": "content", "required": True},
-            {"name": "tags", "type": "list-content", "required": False},
+            {"name": "name", "type": "string", "required": True},
+            {"name": "tags", "type": "list-string", "required": False},
+            {"name": "scores", "type": "list-int", "required": False},
         ]},
         {"id": "task", "name": "Task", "color": "#D97706", "fields": [
             {"name": "owner", "type": "struct:profile", "required": True},
@@ -40,6 +41,13 @@ class WorkflowStructTest(unittest.TestCase):
         defs = definitions()
         value = {"owner": {"name": "Ada"}, "reviewers": [{"name": "Lin", "tags": ["review"]}]}
         self.assertEqual(validate_value("struct:task", value, defs), value)
+
+    def test_list_int_struct_fields_require_integers_not_booleans(self):
+        self.assertEqual(validate_value("struct:profile", {"name": "Ada", "scores": [0, -2]}, definitions()),
+                         {"name": "Ada", "scores": [0, -2]})
+        for invalid in ([True], [1.5], ["1"]):
+            with self.subTest(invalid=invalid), self.assertRaises(StructValidationError):
+                validate_value("struct:profile", {"name": "Ada", "scores": invalid}, definitions())
 
     def test_missing_required_and_extra_fields_report_paths(self):
         defs = definitions()
@@ -79,17 +87,17 @@ class WorkflowStructTest(unittest.TestCase):
                 "id": "profile",
                 "name": "Profile",
                 "color": "#3A7D68",
-                "fields": [{"name": "display_name", "type": "content", "required": True}],
+                "fields": [{"name": "display_name", "type": "string", "required": True}],
             }]},
-            "input_ports": [{"name": "display_name", "type": "content"}],
-            "output_ports": [{"name": "result", "type": "content"}],
+            "input_ports": [{"name": "display_name", "type": "string"}],
+            "output_ports": [{"name": "result", "type": "string"}],
             "nodes": [
-                {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:display_name", "name": "display_name", "type": "content"}]},
+                {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:display_name", "name": "display_name", "type": "string"}]},
                 {"id": "construct", "type": "construct_struct", "arguments": {"struct_id": "profile"}, "dataInputPorts": ["display_name"]},
                 {"id": "serialize", "type": "struct_to_json", "arguments": {"value_type": "struct:profile"}, "dataInputPorts": ["value-in"]},
                 {"id": "parse", "type": "json_to_struct", "arguments": {"value_type": "struct:profile"}, "dataInputPorts": ["content-in"]},
                 {"id": "get_name", "type": "struct_get", "arguments": {"struct_id": "profile", "field": "display_name", "missing": "error", "has_fallback": False}, "dataInputPorts": ["struct-in"]},
-                {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:result", "name": "result", "type": "content"}]},
+                {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:result", "name": "result", "type": "string"}]},
             ],
             "connections": [
                 {"fromId": "input", "fromPortId": "control-out", "toId": "construct", "toPortId": "control-in", "type": "control"},
@@ -97,11 +105,11 @@ class WorkflowStructTest(unittest.TestCase):
                 {"fromId": "serialize", "fromPortId": "control-out", "toId": "parse", "toPortId": "control-in", "type": "control"},
                 {"fromId": "parse", "fromPortId": "control-out", "toId": "get_name", "toPortId": "control-in", "type": "control"},
                 {"fromId": "get_name", "fromPortId": "control-out", "toId": "output", "toPortId": "control-in", "type": "control"},
-                {"fromId": "input", "fromPortId": "workflow:display_name", "toId": "construct", "toPortId": "display_name", "type": "content"},
+                {"fromId": "input", "fromPortId": "workflow:display_name", "toId": "construct", "toPortId": "display_name", "type": "string"},
                 {"fromId": "construct", "fromPortId": "struct-out", "toId": "serialize", "toPortId": "value-in", "type": "struct:profile"},
-                {"fromId": "serialize", "fromPortId": "content-out", "toId": "parse", "toPortId": "content-in", "type": "content"},
+                {"fromId": "serialize", "fromPortId": "content-out", "toId": "parse", "toPortId": "content-in", "type": "string"},
                 {"fromId": "parse", "fromPortId": "value-out", "toId": "get_name", "toPortId": "struct-in", "type": "struct:profile"},
-                {"fromId": "get_name", "fromPortId": "value-out", "toId": "output", "toPortId": "workflow:result", "type": "content"},
+                {"fromId": "get_name", "fromPortId": "value-out", "toId": "output", "toPortId": "workflow:result", "type": "string"},
             ],
         }
         from workflow_nodes import propagate_workflow_output
@@ -156,7 +164,7 @@ class WorkflowStructTest(unittest.TestCase):
                     }]
                     _validate_workflow_schema(workflow)
 
-    def test_session_schema_still_rejects_struct_types(self):
+    def test_session_nodes_are_rejected(self):
         workflow = {
             "schema_version": "2.0",
             "name": "session_struct_rejected",
@@ -173,7 +181,7 @@ class WorkflowStructTest(unittest.TestCase):
         with self.assertRaises(WorkflowValidationError):
             _validate_workflow_schema(workflow)
 
-    def test_context_schema_accepts_local_types_but_session_schema_rejects_them(self):
+    def test_context_schema_accepts_local_types_but_session_nodes_are_rejected(self):
         workflow = {
             "schema_version": "2.0",
             "name": "context_struct",

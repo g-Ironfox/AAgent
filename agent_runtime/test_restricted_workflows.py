@@ -170,7 +170,7 @@ class RestrictedWorkflowTest(unittest.TestCase):
     def main_version(self, label, checkpoint=False):
         seq = self.current_checkpoint
         file = self.store.get_checkpoint_file(seq, self.by_role["main"]["file_id"])
-        doc = json.loads(file["content"])
+        doc = json.loads(file["string"])
         doc["description"] = label
         updated = self.store.update_checkpoint_file(
             seq, file["file_id"], file["name"], json.dumps(doc, ensure_ascii=False),
@@ -192,9 +192,9 @@ class RestrictedWorkflowTest(unittest.TestCase):
         file = self.unwrap(self.workspace_endpoint(
             "/api/workspaces/{workspace_id}/files/{file_id}"
         )(workspace_id, item["file_id"], self.identity()))
-        return json.loads(file["content"]), file["permissions"]
+        return json.loads(file["string"]), file["permissions"]
 
-    def start(self, task="完成任务，保留引号 \"、换行\n以及中文"):
+    def start(self, task="完成任务，保留引�?\"、换行\n以及中文"):
         checkpoint_seq = self.current_checkpoint
         file = self.store.get_checkpoint_file(
             checkpoint_seq, self.by_role["bootstrap"]["file_id"]
@@ -204,7 +204,7 @@ class RestrictedWorkflowTest(unittest.TestCase):
             checkpoint_seq, process_id=process_id, workflow_name=file["name"]
         )
         process = build_workflow_process(
-            json.loads(file["content"]), {"task": task}, file["file_id"], file["name"],
+            json.loads(file["string"]), {"task": task}, file["file_id"], file["name"],
             "restricted-terminal", file["permissions"],
             process_id=process_id,
             workspace_id=workspace["workspace_id"],
@@ -222,33 +222,33 @@ class RestrictedWorkflowTest(unittest.TestCase):
         saved = self.lookup(root["process_id"])
         self.assertEqual(saved["status"], "completed", saved.get("error"))
         file = self.final_file(saved["result"]["record_file_id"])
-        return saved, json.loads(file["content"])
+        return saved, json.loads(file["string"])
 
     # -- tests -------------------------------------------------------------
     def test_examples_match_generator_validate_compile_and_use_fixed_targets(self):
         for item in build_bundle():
             content = (DESTINATION / item["name"]).read_text(encoding="utf-8")
             if item["name"].endswith(".flow"):
-                self.assertEqual(json.loads(content), item["content"])
-                validate_workflow(item["content"])
-                parse_workflow(item["content"])
-                dynamic = [node["id"] for node in item["content"]["nodes"] if node["type"] == "json_tool"]
+                self.assertEqual(json.loads(content), item["string"])
+                validate_workflow(item["string"])
+                parse_workflow(item["string"])
+                dynamic = [node["id"] for node in item["string"]["nodes"] if node["type"] == "json_tool"]
                 self.assertEqual(dynamic, ["invoke_" + str(i) for i in range(4)]
                                  if item["role"] in ("main", "stable") else [])
             else:
-                self.assertEqual(content, item["content"])
+                self.assertEqual(content, item["string"])
         for role in ("experience", "main", "stable", "iterator", "bootstrap"):
             file = self.checkpoint_file(self.by_role[role]["file_id"])
-            self.assertNotIn("REPLACE_WITH_", file["content"])
-            self.assertNotIn("UNBOUND_", file["content"])
-        self.assertEqual(self.checkpoint_file(self.by_role["main"]["file_id"])["content"],
-                         self.checkpoint_file(self.by_role["stable"]["file_id"])["content"])
+            self.assertNotIn("REPLACE_WITH_", file["string"])
+            self.assertNotIn("UNBOUND_", file["string"])
+        self.assertEqual(self.checkpoint_file(self.by_role["main"]["file_id"])["string"],
+                         self.checkpoint_file(self.by_role["stable"]["file_id"])["string"])
 
     def test_success_records_task_checkpoints_and_only_iterator_writes_experience(self):
         task = 'write task with "quotes"\nand 中文'
-        protected_before = {role: self.checkpoint_file(self.by_role[role]["file_id"])["content"]
+        protected_before = {role: self.checkpoint_file(self.by_role[role]["file_id"])["string"]
                             for role in ("bootstrap", "iterator", "main", "stable")}
-        llm = Mock(side_effect=[("任务完成", "", []), ("# 经验\n已验证的方法。", "", [])])
+        llm = Mock(side_effect=[("任务完成", "", []), ("# 经验\n已验证的方法�?, "", [])])
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
             root = self.start(task)
             self.drain()
@@ -267,14 +267,14 @@ class RestrictedWorkflowTest(unittest.TestCase):
         self.assertEqual(changes["seq"], task_record["checkpoint_after"])
         self.assertEqual(changes["parent_seq"], task_record["checkpoint_before"])
         self.assertIsInstance(changes["changes"], list)
-        self.assertEqual(self.final_file(self.by_role["experience"]["file_id"])["content"],
-                         "# 经验\n已验证的方法。")
+        self.assertEqual(self.final_file(self.by_role["experience"]["file_id"])["string"],
+                         "# 经验\n已验证的方法�?)
         updates = [(workflow, args["file_id"]) for workflow, name, args in self.executed if name == "workspace.update_file"]
         iterator_updates = [file_id for workflow, file_id in updates if workflow.endswith("-iterator.flow")]
         self.assertEqual(iterator_updates, [self.by_role["experience"]["file_id"]])
         self.assertFalse(llm.call_args.kwargs["tools"])
         for role, content in protected_before.items():
-            self.assertEqual(self.final_file(self.by_role[role]["file_id"])["content"], content)
+            self.assertEqual(self.final_file(self.by_role[role]["file_id"])["string"], content)
         self.assertGreaterEqual(len(self.store.list_checkpoints()), 4)
 
     def test_invalid_main_is_restored_and_retried_with_task_files_preserved(self):
@@ -287,7 +287,7 @@ class RestrictedWorkflowTest(unittest.TestCase):
         self.store.create_checkpoint_file(
             self.current_checkpoint, "existing-task.txt", "keep me"
         )
-        llm = Mock(side_effect=[("恢复后完成", "", []), ("# 经验\n记录恢复。", "", [])])
+        llm = Mock(side_effect=[("恢复后完�?, "", []), ("# 经验\n记录恢复�?, "", [])])
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
             root = self.start()
             self.drain()
@@ -296,14 +296,14 @@ class RestrictedWorkflowTest(unittest.TestCase):
         self.assertTrue(json.loads(record["task_record"])["error"])
         restored = self.final_file(main_file["file_id"])
         self.assertEqual(restored["permissions"], permissions)
-        self.assertEqual(restored["content"],
-                         self.checkpoint_file(self.by_role["stable"]["file_id"])["content"])
+        self.assertEqual(restored["string"],
+                         self.checkpoint_file(self.by_role["stable"]["file_id"])["string"])
         artifact = next(file for file in self.store.get_checkpoint(self.final_checkpoint)["files"]
                         if file["name"] == "existing-task.txt")
-        self.assertEqual(artifact["content"], "keep me")
+        self.assertEqual(artifact["string"], "keep me")
 
     def test_failure_at_stable_stops_without_repeating_stable(self):
-        llm = Mock(side_effect=[RuntimeError("provider down"), ("# 经验\n服务失败。", "", [])])
+        llm = Mock(side_effect=[RuntimeError("provider down"), ("# 经验\n服务失败�?, "", [])])
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
             root = self.start()
             self.drain()
@@ -334,9 +334,9 @@ class RestrictedWorkflowTest(unittest.TestCase):
         self.assertEqual([item["status"] for item in attempts], ["failed", "failed", "recovered"])
         self.assertIn("latest failed", details["error"])
         self.assertIn("intermediate failed", details["error"])
-        restored = [json.loads(args["content"])["description"] for _, name, args in self.executed
+        restored = [json.loads(args["string"])["description"] for _, name, args in self.executed
                     if name == "workspace.update_file" and args["file_id"] == self.by_role["main"]["file_id"]]
-        stable = json.loads(self.checkpoint_file(self.by_role["stable"]["file_id"])["content"])
+        stable = json.loads(self.checkpoint_file(self.by_role["stable"]["file_id"])["string"])
         self.assertEqual(restored, ["intermediate", stable["description"]])
 
     def test_recovery_stops_at_first_successful_older_version(self):
@@ -349,7 +349,7 @@ class RestrictedWorkflowTest(unittest.TestCase):
         saved, record = self.record(root)
         self.assertEqual(saved["result"]["status"], "recovered")
         self.assertEqual(len(json.loads(record["task_record"])["attempts"]), 2)
-        current = json.loads(self.final_file(self.by_role["main"]["file_id"])["content"])
+        current = json.loads(self.final_file(self.by_role["main"]["file_id"])["string"])
         self.assertEqual(current["description"], "working older version")
 
     def test_recovery_exhaustion_attempts_stable_once(self):
@@ -380,7 +380,7 @@ class RestrictedWorkflowTest(unittest.TestCase):
             return self.execute_tool(node_id, name, arguments, preserve_result)
 
         self.tools.side_effect = execute
-        llm = Mock(side_effect=[("恢复后完成任务", "", []), ("保留失败经验", "", [])])
+        llm = Mock(side_effect=[("恢复后完成任�?, "", []), ("保留失败经验", "", [])])
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
             root = self.start()
             self.drain()
@@ -392,7 +392,7 @@ class RestrictedWorkflowTest(unittest.TestCase):
         self.assertEqual(llm.call_count, 2)
 
     def test_iterator_failure_is_recorded_without_overwriting_experience_or_losing_task_result(self):
-        before = self.checkpoint_file(self.by_role["experience"]["file_id"])["content"]
+        before = self.checkpoint_file(self.by_role["experience"]["file_id"])["string"]
         self.fail_update = True
         llm = Mock(side_effect=[("任务成功", "", []), ("new experience", "", [])])
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
@@ -402,12 +402,12 @@ class RestrictedWorkflowTest(unittest.TestCase):
         self.assertEqual(saved["result"]["status"], "completed")
         self.assertEqual(record["iterator_status"], "failed")
         self.assertIn("revision conflict", record["iterator_result"])
-        self.assertEqual(self.final_file(self.by_role["experience"]["file_id"])["content"], before)
+        self.assertEqual(self.final_file(self.by_role["experience"]["file_id"])["string"], before)
 
     def test_task_tools_are_dispatched_and_unlisted_tools_are_never_executed(self):
-        calls = [call("workspace.create_file", {"name": "answer.txt", "content": "actual output"}),
+        calls = [call("workspace.create_file", {"name": "answer.txt", "string": "actual output"}),
                  call("workspace.restore_checkpoint", {"seq": 0}, "forbidden")]
-        llm = Mock(side_effect=[("", "", calls), ("文件已创建", "", []), ("# 经验\n记录工具结果。", "", [])])
+        llm = Mock(side_effect=[("", "", calls), ("文件已创�?, "", []), ("# 经验\n记录工具结果�?, "", [])])
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
             root = self.start()
             self.drain()
@@ -417,14 +417,14 @@ class RestrictedWorkflowTest(unittest.TestCase):
         self.assertTrue(any(change["after_name"] == "answer.txt" and change["after_content"] == "actual output" for change in changes))
         artifact = next(file for file in self.store.get_checkpoint(self.final_checkpoint)["files"]
                         if file["name"] == "answer.txt")
-        self.assertEqual(artifact["content"], "actual output")
+        self.assertEqual(artifact["string"], "actual output")
         self.assertFalse(any(name == "workspace.restore_checkpoint" for _, name, _ in self.executed))
         second_messages = llm.call_args_list[1].args[0]
-        self.assertTrue(any("outside the fixed" in msg["content"] for msg in second_messages if msg["role"] == "tool"))
+        self.assertTrue(any("outside the fixed" in msg["string"] for msg in second_messages if msg["role"] == "tool"))
 
     def test_main_cannot_update_its_definition_or_experience(self):
         targets = [self.checkpoint_file(self.by_role[role]["file_id"]) for role in ("main", "experience")]
-        calls = [call("workspace.update_file", {key: file[key] for key in ("file_id", "name", "content", "revision")}, str(i))
+        calls = [call("workspace.update_file", {key: file[key] for key in ("file_id", "name", "string", "revision")}, str(i))
                  for i, file in enumerate(targets)]
         llm = Mock(side_effect=[("", "", calls), ("权限不足", "", []), ("经验保持受控", "", [])])
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
@@ -434,8 +434,8 @@ class RestrictedWorkflowTest(unittest.TestCase):
         messages = llm.call_args_list[1].args[0]
         errors = [msg for msg in messages if msg["role"] == "tool"]
         self.assertEqual(len(errors), 2)
-        self.assertTrue(all("403" in msg["content"] for msg in errors))
-        self.assertEqual(self.final_file(targets[0]["file_id"])["content"], targets[0]["content"])
+        self.assertTrue(all("403" in msg["string"] for msg in errors))
+        self.assertEqual(self.final_file(targets[0]["file_id"])["string"], targets[0]["string"])
 
     def test_tool_budget_forces_a_final_answer_without_tools(self):
         file = self.checkpoint_file(self.by_role["main"]["file_id"])
@@ -443,7 +443,7 @@ class RestrictedWorkflowTest(unittest.TestCase):
         self.store.update_checkpoint_file(
             self.current_checkpoint, file["file_id"], file["name"], bounded, file["revision"],
         )
-        llm = Mock(side_effect=[("", "", [call("workspace.list_files", {})]), ("轮次耗尽，说明未完成项", "", []), ("记录预算", "", [])])
+        llm = Mock(side_effect=[("", "", [call("workspace.list_files", {})]), ("轮次耗尽，说明未完成�?, "", []), ("记录预算", "", [])])
         with patch.dict(sys.modules, {"llm": SimpleNamespace(chat_with_model=llm)}):
             root = self.start()
             self.drain()

@@ -59,7 +59,7 @@ class AlfworldWorkflowTest(unittest.TestCase):
         self.assertEqual(model.call_count, 2)
         history = model.call_args.args[0]
         self.assertEqual([item["role"] for item in history], ["system", "user", "assistant", "user"])
-        self.assertEqual(history[2]["content"], "look")
+        self.assertEqual(history[2]["string"], "look")
         self.assertEqual(json.loads(self.output.call_args.args[0])["text"], "open cabinet 1")
 
     def test_committed_react_example_matches_builder_and_validates(self):
@@ -106,7 +106,7 @@ class AlfworldWorkflowTest(unittest.TestCase):
         self.assertEqual([item["role"] for item in history], ["system", "user", "assistant", "user"])
         self.assertEqual(history[2], {"role": "assistant", "content": decisions[0]["action"],
                                      "reasoning_content": decisions[0]["reasoning"]})
-        self.assertEqual([json.loads(history[index]["content"])["text"] for index in (1, 3)], observations)
+        self.assertEqual([json.loads(history[index]["string"])["text"] for index in (1, 3)], observations)
         self.assertEqual(model.call_args.args[1], model_id)
         self.assertEqual(model.call_args.kwargs, {"tools": [], "think": True})
 

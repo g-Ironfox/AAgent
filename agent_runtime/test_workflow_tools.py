@@ -25,24 +25,24 @@ def edge(source, source_port, target, target_port, kind="control"):
 def fixture():
     return {
         "schema_version": "2.0", "metadata": {"structs": [], "tools": []},
-        "input_ports": [{"name": "messages", "type": "list-content"}],
-        "output_ports": [{"name": "calls", "type": "list-content"}],
+        "input_ports": [{"name": "messages", "type": "list-string"}],
+        "output_ports": [{"name": "calls", "type": "list-string"}],
         "nodes": [
-            {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:messages", "name": "messages", "type": "list-content"}]},
+            {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:messages", "name": "messages", "type": "list-string"}]},
             {"id": "a", "type": "construct_tool", "arguments": {"tool_name": "normalize", "description": "Normalize", "schema": copy.deepcopy(SCHEMA)}},
             {"id": "b", "type": "construct_tool", "arguments": {"tool_name": "search", "description": "Search", "schema": {"type": "object", "properties": {}}}},
-            {"id": "list", "type": "construct_list", "arguments": {"item_type": "content", "initial_value_count": 2}, "dataInputPorts": ["content-in-0", "content-in-1"]},
+            {"id": "list", "type": "construct_list", "arguments": {"item_type": "string", "initial_value_count": 2}, "dataInputPorts": ["content-in-0", "content-in-1"]},
             {"id": "llm", "type": "llm", "arguments": {"model": "model-id", "tool_calls": True, "tools_source": "definitions"}},
-            {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:calls", "name": "calls", "type": "list-content"}]},
+            {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:calls", "name": "calls", "type": "list-string"}]},
         ],
         "connections": [
             edge("input", "control-out", "a", "control-in"), edge("a", "control-out", "b", "control-in"),
             edge("b", "control-out", "list", "control-in"), edge("list", "control-out", "llm", "control-in"),
             edge("llm", "control-out", "output", "control-in"),
-            edge("a", "tool-out", "list", "content-in-0", "content"), edge("b", "tool-out", "list", "content-in-1", "content"),
-            edge("list", "list-out", "llm", "tools-in", "list-content"),
-            edge("input", "workflow:messages", "llm", "messages-in", "list-content"),
-            edge("llm", "tool_calls", "output", "workflow:calls", "list-content"),
+            edge("a", "tool-out", "list", "content-in-0", "string"), edge("b", "tool-out", "list", "content-in-1", "string"),
+            edge("list", "list-out", "llm", "tools-in", "list-string"),
+            edge("input", "workflow:messages", "llm", "messages-in", "list-string"),
+            edge("llm", "tool_calls", "output", "workflow:calls", "list-string"),
         ],
     }
 
@@ -118,7 +118,7 @@ class ToolConstructionTest(ToolTestCase):
         with self.assertRaisesRegex(WorkflowValidationError, "tools-in"):
             validate_workflow(document)
         document = fixture()
-        document["connections"][5]["type"] = "list-content"
+        document["connections"][5]["type"] = "list-string"
         with self.assertRaises(WorkflowValidationError):
             validate_workflow(document)
 
@@ -163,7 +163,7 @@ class ToolDefinitionInputTest(ToolTestCase):
                 with self.assertRaisesRegex(ValueError, "item 2"):
                     workflow_llm(0, self.graph([valid, item]))
                 chat.assert_not_called()
-        with self.assertRaisesRegex(ValueError, "list-content"):
+        with self.assertRaisesRegex(ValueError, "list-string"):
             parse_tool_contents(valid)
 
     def test_turning_off_tool_calls_does_not_require_definition_input(self):

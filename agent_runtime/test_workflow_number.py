@@ -13,7 +13,6 @@ from workflow_nodes import (
     workflow_local_tool, workflow_remote_sync_tool,
 )
 from workflow_parser import parse_workflow
-from workflow_session_repository import WorkflowSessionError, _serialize as serialize_session
 from workflow_structs import StructValidationError, validate_struct_definitions, validate_value
 from workflow_validator import WorkflowValidationError, validate_workflow
 
@@ -22,34 +21,34 @@ INVALID_NUMBERS = [True, False, None, "12", [], {}, float("nan"), float("inf"), 
 
 
 def workflow_fixture(deserialize=False):
-    input_type = "content" if deserialize else "number"
+    input_type = "string" if deserialize else "int"
     workflow = {
         "schema_version": "2.0", "name": "number_roundtrip",
         "input_ports": [{"name": "value", "type": input_type}],
-        "output_ports": [{"name": "result", "type": "number"}],
+        "output_ports": [{"name": "result", "type": "int"}],
         "nodes": [
             {"id": "input", "type": "input", "workflowPorts": [
                 {"id": "workflow:value", "name": "value", "type": input_type}]},
             {"id": "output", "type": "output", "workflowPorts": [
-                {"id": "workflow:result", "name": "result", "type": "number"}]},
+                {"id": "workflow:result", "name": "result", "type": "int"}]},
         ],
         "connections": [],
     }
     if deserialize:
         workflow["nodes"].insert(1, {"id": "parse", "type": "deserialize_json",
-            "arguments": {"outputs": [{"key": "value", "type": "number"}]}})
+            "arguments": {"outputs": [{"key": "value", "type": "int"}]}})
         workflow["connections"].extend([
             {"id": "parse-control", "fromId": "input", "fromPortId": "control-out",
              "toId": "parse", "toPortId": "control-in", "type": "control"},
             {"id": "parse-data", "fromId": "input", "fromPortId": "workflow:value",
-             "toId": "parse", "toPortId": "content-in", "type": "content"},
+             "toId": "parse", "toPortId": "content-in", "type": "string"},
         ])
     source, port = ("parse", "value") if deserialize else ("input", "workflow:value")
     workflow["connections"].extend([
         {"id": "control", "fromId": source, "fromPortId": "control-out",
          "toId": "output", "toPortId": "control-in", "type": "control"},
         {"id": "data", "fromId": source, "fromPortId": port,
-         "toId": "output", "toPortId": "workflow:result", "type": "number"},
+         "toId": "output", "toPortId": "workflow:result", "type": "int"},
     ])
     return workflow
 
@@ -59,20 +58,19 @@ class WorkflowNumberTest(unittest.TestCase):
         for value in (0, -12, 7, 0.0, -1.25, 1e100, 10 ** 400):
             with self.subTest(value=value):
                 self.assertTrue(is_number_value(value))
-                self.assertIs(validate_value("number", value, {}), value)
-                self.assertIs(_deserialize_json_value(value, "number"), value)
-                self.assertEqual(json.loads(serialize_context("number", value)), value)
-                self.assertEqual(json.loads(serialize_session("number", value)), value)
+                self.assertIs(validate_value("int", value, {}), value)
+                self.assertIs(_deserialize_json_value(value, "int"), value)
+                self.assertEqual(json.loads(serialize_context("int", value)), value)
+                self.assertEqual(json.loads(serialize_session("int", value)), value)
 
     def test_invalid_numbers_are_rejected_at_typed_value_boundaries(self):
         for value in INVALID_NUMBERS:
             with self.subTest(value=value):
                 self.assertFalse(is_number_value(value))
                 for validate, error in (
-                    (lambda: validate_value("number", value, {}), StructValidationError),
-                    (lambda: _deserialize_json_value(value, "number"), ValueError),
-                    (lambda: serialize_context("number", value), WorkflowContextError),
-                    (lambda: serialize_session("number", value), WorkflowSessionError),
+                    (lambda: validate_value("int", value, {}), StructValidationError),
+                    (lambda: _deserialize_json_value(value, "int"), ValueError),
+                    (lambda: serialize_context("int", value), WorkflowContextError),
                 ):
                     with self.assertRaises(error):
                         validate()
@@ -80,7 +78,7 @@ class WorkflowNumberTest(unittest.TestCase):
     def test_number_struct_fields_validate_recursively(self):
         definitions = validate_struct_definitions([{
             "id": "metric", "name": "Metric", "color": "#147d78",
-            "fields": [{"name": "value", "type": "number", "required": True}],
+            "fields": [{"name": "value", "type": "int", "required": True}],
         }])
         self.assertEqual(validate_value("list-struct:metric", [{"value": 0}, {"value": 1.25}], definitions),
                          [{"value": 0}, {"value": 1.25}])
@@ -109,8 +107,8 @@ class WorkflowNumberTest(unittest.TestCase):
 
     def test_number_cannot_connect_to_content(self):
         workflow = workflow_fixture()
-        workflow["output_ports"][0]["type"] = "content"
-        workflow["nodes"][-1]["workflowPorts"][0]["type"] = "content"
+        workflow["output_ports"][0]["type"] = "string"
+        workflow["nodes"][-1]["workflowPorts"][0]["type"] = "string"
         with self.assertRaises(WorkflowValidationError):
             validate_workflow(workflow)
 
@@ -126,8 +124,8 @@ class WorkflowNumberTest(unittest.TestCase):
             for value in (0, -1.25, True, "3", float("nan"), float("inf")):
                 with self.subTest(kind=kind, output_name=output_name, value=value):
                     node = {"id": "tool", "type": "tool", "successors": {"next": 1},
-                            "arguments": {"tool": "numeric", "parameters": [{"name": "value", "type": "number"}],
-                                          "outputs": [{"name": output_name, "type": "number"}]},
+                            "arguments": {"tool": "numeric", "parameters": [{"name": "value", "type": "int"}],
+                                          "outputs": [{"name": output_name, "type": "int"}]},
                             "data_inputs": {"value": [None, None, value]},
                             "data_outputs": {output_name: [[1, "value"]]}}
                     graph = [node, {"data_inputs": {"value": [0, output_name, None]}}]

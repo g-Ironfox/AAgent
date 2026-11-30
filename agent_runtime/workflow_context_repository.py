@@ -17,10 +17,11 @@ from redis_client import get_connection
 
 
 CONTEXT_VALUE_TYPES = {
-    "content",
-    "number",
-    "list-content",
-    "map-content",
+    "string",
+    "int",
+    "list-string",
+    "list-int",
+    "map-string",
 }
 
 
@@ -36,13 +37,15 @@ def _valid_value(value_type: str, value: Any, struct_definitions: dict[str, Any]
             return True
         except ValueError:
             return False
-    if value_type == "number":
+    if value_type == "int":
         return is_number_value(value)
-    if value_type == "content":
+    if value_type == "string":
         return isinstance(value, str)
-    if value_type == "list-content":
+    if value_type == "list-string":
         return isinstance(value, list) and all(isinstance(item, str) for item in value)
-    if value_type == "map-content":
+    if value_type == "list-int":
+        return isinstance(value, list) and all(is_number_value(item) for item in value)
+    if value_type == "map-string":
         return isinstance(value, dict) and all(
             isinstance(key, str) and bool(key) and isinstance(item, str)
             for key, item in value.items()

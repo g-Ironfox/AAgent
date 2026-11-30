@@ -44,7 +44,7 @@ class RemoteToolSchemaClientTest(unittest.TestCase):
 
 def tool_workflow_map(node_type: str, **arguments) -> list[dict]:
     is_remote = node_type in {"remote_sync_tool", "remote_async_tool", "tool"}
-    parameters = [{"name": "value", "type": "content"}] if is_remote else ["value"]
+    parameters = [{"name": "value", "type": "string"}] if is_remote else ["value"]
     output_port = (
         "task_id" if node_type == "remote_async_tool" or (node_type == "tool" and arguments.get("mode") == "async")
         else arguments.get("outputs", [{"name": "result"}])[0]["name"] if node_type == "tool"
@@ -52,7 +52,7 @@ def tool_workflow_map(node_type: str, **arguments) -> list[dict]:
         else "output"
     )
     if node_type == "remote_sync_tool":
-        arguments = {"outputs": [{"name": "result", "type": "content"}], **arguments}
+        arguments = {"outputs": [{"name": "result", "type": "string"}], **arguments}
     return [
         {
             "id": "tool-node",
@@ -198,7 +198,7 @@ class ToolNodeExecutionTest(unittest.TestCase):
         tools_module.execute_tool.assert_not_called()
 
     def test_unified_local_tool_dispatches_from_metadata_kind(self):
-        workflow_map = tool_workflow_map("tool", mode="sync", outputs=[{"name": "output", "type": "content"}])
+        workflow_map = tool_workflow_map("tool", mode="sync", outputs=[{"name": "output", "type": "string"}])
         workflow_map[0]["_tool_kind"] = "local"
         fake_tools = types.ModuleType("tools.tool")
         fake_tools.execute_tool = Mock(return_value={"ok": True})
@@ -209,8 +209,8 @@ class ToolNodeExecutionTest(unittest.TestCase):
 
     def test_unified_local_tool_distributes_named_outputs(self):
         outputs = [
-            {"name": "details", "type": "map-content"},
-            {"name": "message", "type": "content"},
+            {"name": "details", "type": "map-string"},
+            {"name": "message", "type": "string"},
         ]
         workflow_map = tool_workflow_map("tool", mode="sync", outputs=outputs)
         workflow_map[0]["_tool_kind"] = "local"
@@ -226,7 +226,7 @@ class ToolNodeExecutionTest(unittest.TestCase):
 
     @patch("tool_server_client.call_remote_tool", return_value="remote-result")
     def test_unified_remote_tool_dispatches_to_remote_client(self, call_tool):
-        workflow_map = tool_workflow_map("tool", mode="sync", outputs=[{"name": "result", "type": "content"}])
+        workflow_map = tool_workflow_map("tool", mode="sync", outputs=[{"name": "result", "type": "string"}])
         workflow_map[0]["_tool_kind"] = "remote"
         self.assertEqual(nodes_map["tool"](0, workflow_map), 1)
         call_tool.assert_called_once_with("echo", {"value": "hello"}, "wait", 10000, None)
@@ -271,8 +271,8 @@ class ToolNodeExecutionTest(unittest.TestCase):
         workflow_map = tool_workflow_map(
             "remote_sync_tool",
             outputs=[
-                {"name": "answer", "type": "content"},
-                {"name": "items", "type": "list-content"},
+                {"name": "answer", "type": "string"},
+                {"name": "items", "type": "list-string"},
             ],
             timeout_ms=2500,
         )
@@ -435,28 +435,28 @@ class ToolNodeValidationTest(unittest.TestCase):
 
     def test_validator_accepts_unified_local_tool_metadata(self):
         node = {"id": "tool", "type": "tool", "arguments": {
-            "tool": "echo", "parameters": [{"name": "value", "type": "content"}],
-            "outputs": [{"name": "output", "type": "content"}], "mode": "sync",
+            "tool": "echo", "parameters": [{"name": "value", "type": "string"}],
+            "outputs": [{"name": "output", "type": "string"}], "mode": "sync",
         }}
         workflow = valid_workflow(node)
         workflow["metadata"] = {"structs": [], "tools": [{
-            "name": "echo", "kind": "local", "input_ports": [{"name": "value", "type": "content"}],
-            "output_ports": [{"name": "output", "type": "content"}],
+            "name": "echo", "kind": "local", "input_ports": [{"name": "value", "type": "string"}],
+            "output_ports": [{"name": "output", "type": "string"}],
         }]}
         validate_workflow(workflow)
 
     def test_validator_accepts_named_local_tool_outputs(self):
         outputs = [
-            {"name": "details", "type": "map-content"},
-            {"name": "message", "type": "content"},
+            {"name": "details", "type": "map-string"},
+            {"name": "message", "type": "string"},
         ]
         node = {"id": "tool", "type": "tool", "arguments": {
-            "tool": "echo", "parameters": [{"name": "value", "type": "content"}],
+            "tool": "echo", "parameters": [{"name": "value", "type": "string"}],
             "outputs": outputs, "mode": "sync",
         }}
         workflow = valid_workflow(node)
         workflow["metadata"] = {"structs": [], "tools": [{
-            "name": "echo", "kind": "local", "input_ports": [{"name": "value", "type": "content"}],
+            "name": "echo", "kind": "local", "input_ports": [{"name": "value", "type": "string"}],
             "output_ports": outputs,
         }]}
         validate_workflow(workflow)
@@ -484,11 +484,11 @@ class ToolNodeValidationTest(unittest.TestCase):
             "arguments": {
                 "tool": "echo",
                 "parameters": [
-                    {"name": "output", "type": "content"},
-                    {"name": "control-out", "type": "number"},
-                    {"name": "content-in", "type": "list-content"},
+                    {"name": "output", "type": "string"},
+                    {"name": "control-out", "type": "int"},
+                    {"name": "content-in", "type": "list-string"},
                 ],
-                "outputs": [{"name": "task_id", "type": "content"}],
+                "outputs": [{"name": "task_id", "type": "string"}],
                 "timeout_ms": 1000,
             },
         })
@@ -511,12 +511,12 @@ class ToolNodeValidationTest(unittest.TestCase):
             "type": "remote_sync_tool",
             "arguments": {
                 "tool": "echo",
-                "parameters": [{"name": "value", "type": "content"}],
-                "outputs": [{"name": "result", "type": "content"}],
+                "parameters": [{"name": "value", "type": "string"}],
+                "outputs": [{"name": "result", "type": "string"}],
                 "timeout_ms": 1000,
             },
         })
-        workflow["remote_tools"][0]["input_ports"] = [{"name": "query", "type": "content"}]
+        workflow["remote_tools"][0]["input_ports"] = [{"name": "query", "type": "string"}]
 
         with self.assertRaisesRegex(WorkflowValidationError, "inputs must match"):
             validate_workflow(workflow)
@@ -529,8 +529,8 @@ class ToolNodeValidationTest(unittest.TestCase):
                 "type": "remote_sync_tool",
                 "arguments": {
                     "tool": "echo",
-                    "parameters": [{"name": "value", "type": "content"}],
-                    "outputs": [{"name": "answer", "type": "list-content"}],
+                    "parameters": [{"name": "value", "type": "string"}],
+                    "outputs": [{"name": "answer", "type": "list-string"}],
                     "timeout_ms": 1000,
                 },
             },
@@ -540,22 +540,22 @@ class ToolNodeValidationTest(unittest.TestCase):
             "fromPortId": "content-out",
             "toId": "remote",
             "toPortId": "value",
-            "type": "content",
+            "type": "string",
         }
 
         self.assertTrue(is_valid_connection(connection, nodes, [], []))
-        self.assertFalse(is_valid_connection({**connection, "type": "number"}, nodes, [], []))
+        self.assertFalse(is_valid_connection({**connection, "type": "int"}, nodes, [], []))
 
         output_connection = {
             "fromId": "remote",
             "fromPortId": "answer",
             "toId": "target",
             "toPortId": "list-in",
-            "type": "list-content",
+            "type": "list-string",
         }
-        nodes["target"] = {"id": "target", "type": "foreach", "arguments": {"item_type": "content"}}
+        nodes["target"] = {"id": "target", "type": "foreach", "arguments": {"item_type": "string"}}
         self.assertTrue(is_valid_connection(output_connection, nodes, [], []))
-        self.assertFalse(is_valid_connection({**output_connection, "type": "content"}, nodes, [], []))
+        self.assertFalse(is_valid_connection({**output_connection, "type": "string"}, nodes, [], []))
 
     def test_legacy_remote_tool_node_is_rejected(self):
         workflow = valid_workflow({
