@@ -12,7 +12,7 @@ from workflow_parser import parse_workflow
 from workflow_validator import WorkflowValidationError, validate_workflow
 
 
-def fixture(value_type="list-string", bounds=None):
+def fixture(value_type="List<String>", bounds=None):
     workflow = copy.deepcopy(length_fixture(value_type))
     workflow["name"] = "list_slice"
     slice_node = next(node for node in workflow["nodes"] if node["id"] == "length")
@@ -28,11 +28,11 @@ def fixture(value_type="list-string", bounds=None):
         {"id": "slice-measure-data", "fromId": "slice", "fromPortId": "list-out", "toId": "measure", "toPortId": "list-in", "type": value_type},
     ])
     for name, value in (bounds or {}).items():
-        workflow["input_ports"].append({"name": name, "type": "int"})
+        workflow["input_ports"].append({"name": name, "type": "Int"})
         next(node for node in workflow["nodes"] if node["id"] == "input")["workflowPorts"].append(
-            {"id": f"workflow:{name}", "name": name, "type": "int"})
+            {"id": f"workflow:{name}", "name": name, "type": "Int"})
         workflow["connections"].append({"id": f"{name}-bound", "fromId": "input", "fromPortId": f"workflow:{name}",
-            "toId": "slice", "toPortId": f"{name}-in", "type": "int"})
+            "toId": "slice", "toPortId": f"{name}-in", "type": "Int"})
     return workflow
 
 
@@ -53,8 +53,8 @@ class WorkflowListSliceTest(unittest.TestCase):
 
     def test_default_slicing_and_typed_lists(self):
         samples = {
-            "list-string": ["zero", "one", "two", "three", "four"],
-            "list-int": [0, -1, 2, 4, 8],
+            "List<String>": ["zero", "one", "two", "three", "four"],
+            "List<Int>": [0, -1, 2, 4, 8],
             "list-struct:task": [{"name": str(index)} for index in range(5)],
         }
         for value_type, values in samples.items():
@@ -70,12 +70,12 @@ class WorkflowListSliceTest(unittest.TestCase):
                         self.assertIsNot(sliced[0], values[first_index])
 
     def test_optional_numeric_ports_and_type_contract(self):
-        node = {"type": "list_slice", "arguments": {"value_type": "list-string"}}
+        node = {"type": "list_slice", "arguments": {"value_type": "List<String>"}}
         self.assertEqual(data_ports_for_node(node, [], []), ({"list-in", "start-in", "stop-in", "step-in"}, {"list-out"}))
-        self.assertEqual(data_type_for_port(node, "list-in"), "list-string")
-        self.assertEqual(data_type_for_port(node, "list-out"), "list-string")
+        self.assertEqual(data_type_for_port(node, "list-in"), "List<String>")
+        self.assertEqual(data_type_for_port(node, "list-out"), "List<String>")
         for port in ("start-in", "stop-in", "step-in"):
-            self.assertEqual(data_type_for_port(node, port), "int")
+            self.assertEqual(data_type_for_port(node, port), "Int")
         self.assertIsNone(data_type_for_port(node, "unknown"))
         validate_workflow(fixture())
         for value_type in ("string", "int", "list-struct:missing"):
@@ -88,12 +88,12 @@ class WorkflowListSliceTest(unittest.TestCase):
         for bound, value in (("start", 1.5), ("stop", True), ("step", "2"), ("step", 0)):
             with self.subTest(bound=bound, value=value):
                 with self.assertRaisesRegex(ValueError, "list_slice"):
-                    self.execute("list-string", ["a", "b", "c"], {bound: value})
+                    self.execute("List<String>", ["a", "b", "c"], {bound: value})
 
     def test_list_input_is_required_and_validated(self):
         for values in (None, "abc", 3, [1, None]):
             with self.subTest(values=values), self.assertRaises(ValueError):
-                self.execute("list-string", values)
+                self.execute("List<String>", values)
 
     def test_slice_schema_rejects_unknown_arguments(self):
         workflow = fixture()
@@ -104,7 +104,7 @@ class WorkflowListSliceTest(unittest.TestCase):
 
     def test_each_bound_can_independently_use_a_fixed_value_or_port(self):
         samples = {
-            "list-string": [str(index) for index in range(6)],
+            "List<String>": [str(index) for index in range(6)],
             "list-struct:task": [{"name": str(index)} for index in range(6)],
         }
         for value_type, values in samples.items():
@@ -124,8 +124,8 @@ class WorkflowListSliceTest(unittest.TestCase):
         for explicit_null in (False, True):
             arguments = {f"{name}_source": "fixed" for name in ("start", "stop", "step")}
             if explicit_null: arguments.update(start=None, stop=None, step=None)
-            self.assertEqual(self.execute("list-string", ["a", "b"], arguments=arguments)[1], ["a", "b"])
-        self.assertEqual(self.execute("list-string", ["a", "b"], arguments={"step_source": "fixed", "step": -1})[1], ["b", "a"])
+            self.assertEqual(self.execute("List<String>", ["a", "b"], arguments=arguments)[1], ["a", "b"])
+        self.assertEqual(self.execute("List<String>", ["a", "b"], arguments={"step_source": "fixed", "step": -1})[1], ["b", "a"])
 
     def test_fixed_bounds_hide_ports_and_reject_connections(self):
         for name in ("start", "stop", "step"):
@@ -141,8 +141,8 @@ class WorkflowListSliceTest(unittest.TestCase):
             for value in (True, 1.5, "2", [], {}):
                 with self.subTest(name=name, value=value):
                     with self.assertRaises(WorkflowValidationError):
-                        self.execute("list-string", [], arguments={f"{name}_source": "fixed", name: value})
+                        self.execute("List<String>", [], arguments={f"{name}_source": "fixed", name: value})
             with self.assertRaises(WorkflowValidationError):
-                self.execute("list-string", [], arguments={f"{name}_source": "unknown"})
+                self.execute("List<String>", [], arguments={f"{name}_source": "unknown"})
         with self.assertRaises(WorkflowValidationError):
-            self.execute("list-string", [], arguments={"step_source": "fixed", "step": 0})
+            self.execute("List<String>", [], arguments={"step_source": "fixed", "step": 0})

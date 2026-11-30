@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +48,7 @@ test('each function gets an independent lifecycle root and no direct outside con
   assert.equal(result.nodeFunctions.get('callA'), null);
   assert.equal(result.nodeFunctions.get('callB'), 'A');
   assert.equal(state.nodes.find((n) => n.id === 'callB').function_id, undefined);
-  const edge = { id: 'illegal', fromId: 'Ain', fromPortId: 'function:text', toId: 'callA', toPortId: 'function:text', type: 'content' };
+  const edge = { id: 'illegal', fromId: 'Ain', fromPortId: 'function:text', toId: 'callA', toPortId: 'function:text', type: 'String' };
   // Port compatibility is independent of static lifecycle validation.
   assert.equal(isValidConnection(edge, state.nodes), true);
   const invalid = compileLifecycles({ ...workflowSnapshot(), connections: [...state.connections, edge] });
@@ -76,11 +76,11 @@ test('legacy body labels are removed and DFS reports cross-function control flow
 
 test('input/output interfaces can use the same name with different types and Structs', () => {
   const structs = [{ id: 'Record', name: 'Record', color: '#3976A8', fields: [] }];
-  const functions = validateFunctions([{ id: 'f', name: 'Convert', input_ports: [{ name: 'value', type: 'content' }], output_ports: [{ name: 'value', type: 'struct:Record' }] }], structs);
+  const functions = validateFunctions([{ id: 'f', name: 'Convert', input_ports: [{ name: 'value', type: 'String' }], output_ports: [{ name: 'value', type: 'struct:Record' }] }], structs);
   const nodes = [{ id: 'call', type: 'function_call', callee_id: 'f' }];
   bindNodeFunctions(nodes, functions);
   const ports = portsForNode(nodes[0]);
-  assert.equal(ports.find((p) => p.id === 'function:value' && p.direction === 'input').type, 'content');
+  assert.equal(ports.find((p) => p.id === 'function:value' && p.direction === 'input').type, 'String');
   assert.equal(ports.find((p) => p.id === 'function:value' && p.direction === 'output').type, 'struct:Record');
   const { idMap } = prepareStructDefinitions([{ ...structs[0], name: 'Renamed' }]);
   const doc = { metadata: { functions } };
@@ -105,7 +105,7 @@ test('invalid declarations and stale snapshots do not replace the current docume
   invalid.metadata.functions.push(structuredClone(invalid.metadata.functions[0]));
   assert.equal(loadSnapshot(invalid), false);
   assert.deepEqual(workflowSnapshot(), before);
-  source.nodes.find((n) => n.id === 'callA').input_ports = [{ name: 'stale', type: 'content' }];
+  source.nodes.find((n) => n.id === 'callA').input_ports = [{ name: 'stale', type: 'String' }];
   assert.equal(loadSnapshot(source), false);
   assert.deepEqual(workflowSnapshot(), before);
 });

@@ -12,24 +12,24 @@ from test_support import run_scheduled_workflow
 def fixture():
     return {
         "schema_version": "2.0", "name": "number_to_content",
-        "input_ports": [{"name": "value", "type": "int"}],
-        "output_ports": [{"name": "text", "type": "string"}],
+        "input_ports": [{"name": "value", "type": "Int"}],
+        "output_ports": [{"name": "text", "type": "String"}],
         "nodes": [
             {"id": "input", "type": "input", "workflowPorts": [
-                {"id": "workflow:value", "name": "value", "type": "int"}]},
+                {"id": "workflow:value", "name": "value", "type": "Int"}]},
             {"id": "convert", "type": "number_to_content", "arguments": {}},
             {"id": "output", "type": "output", "workflowPorts": [
-                {"id": "workflow:text", "name": "text", "type": "string"}]},
+                {"id": "workflow:text", "name": "text", "type": "String"}]},
         ],
         "connections": [
             {"id": "in-control", "fromId": "input", "fromPortId": "control-out",
              "toId": "convert", "toPortId": "control-in", "type": "control"},
             {"id": "in-data", "fromId": "input", "fromPortId": "workflow:value",
-             "toId": "convert", "toPortId": "number-in", "type": "int"},
+             "toId": "convert", "toPortId": "number-in", "type": "Int"},
             {"id": "out-control", "fromId": "convert", "fromPortId": "control-out",
              "toId": "output", "toPortId": "control-in", "type": "control"},
             {"id": "out-data", "fromId": "convert", "fromPortId": "content-out",
-             "toId": "output", "toPortId": "workflow:text", "type": "string"},
+             "toId": "output", "toPortId": "workflow:text", "type": "String"},
         ],
     }
 
@@ -39,8 +39,7 @@ class WorkflowNumberToContentTest(unittest.TestCase):
         workflow = fixture()
         validate_workflow(workflow)
         for value, expected in (
-            (0, "0"), (-12, "-12"), (0.0, "0.0"), (-0.0, "-0.0"),
-            (3.5, "3.5"), (-1.25, "-1.25"), (1e100, "1e+100"),
+            (0, "0"), (-12, "-12"), (1, "1"), (-1, "-1"),
             (9007199254740993, "9007199254740993"), (10 ** 400, "1" + "0" * 400),
         ):
             with self.subTest(value=value):
@@ -51,7 +50,7 @@ class WorkflowNumberToContentTest(unittest.TestCase):
                 self.assertEqual(graph[1]["data_inputs"]["number-in"][2], value)
 
     def test_missing_and_invalid_values_fail_without_emitting_output(self):
-        for value in (None, True, False, "12", [], {}, float("nan"), float("inf"), -float("inf")):
+        for value in (None, True, False, "12", [], {}, 1.5, float("nan"), float("inf"), -float("inf")):
             with self.subTest(value=value):
                 graph = parse_workflow(fixture())
                 graph[1]["data_inputs"]["number-in"][2] = value
@@ -66,8 +65,8 @@ class WorkflowNumberToContentTest(unittest.TestCase):
     def test_ports_are_fixed_and_typed(self):
         node = {"type": "number_to_content", "arguments": {}}
         self.assertEqual(data_ports_for_node(node, [], []), ({"number-in"}, {"content-out"}))
-        self.assertEqual(data_type_for_port(node, "number-in"), "int")
-        self.assertEqual(data_type_for_port(node, "content-out"), "string")
+        self.assertEqual(data_type_for_port(node, "number-in"), "Int")
+        self.assertEqual(data_type_for_port(node, "content-out"), "String")
         self.assertIsNone(data_type_for_port(node, "unknown"))
 
     def test_wrong_edge_types_ports_and_arguments_are_rejected(self):
@@ -81,7 +80,7 @@ class WorkflowNumberToContentTest(unittest.TestCase):
                 with self.assertRaises(WorkflowValidationError):
                     validate_workflow(workflow)
         workflow = fixture()
-        workflow["nodes"][1]["arguments"] = {"value_type": "int"}
+        workflow["nodes"][1]["arguments"] = {"value_type": "Int"}
         with self.assertRaises(WorkflowValidationError):
             validate_workflow(workflow)
 

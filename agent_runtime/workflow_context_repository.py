@@ -17,11 +17,11 @@ from redis_client import get_connection
 
 
 CONTEXT_VALUE_TYPES = {
-    "string",
-    "int",
-    "list-string",
-    "list-int",
-    "map-string",
+    "String",
+    "Int",
+    "List<String>",
+    "List<Int>",
+    "Map<String>",
 }
 
 
@@ -37,15 +37,15 @@ def _valid_value(value_type: str, value: Any, struct_definitions: dict[str, Any]
             return True
         except ValueError:
             return False
-    if value_type == "int":
+    if value_type == "Int":
         return is_number_value(value)
-    if value_type == "string":
+    if value_type == "String":
         return isinstance(value, str)
-    if value_type == "list-string":
+    if value_type == "List<String>":
         return isinstance(value, list) and all(isinstance(item, str) for item in value)
-    if value_type == "list-int":
+    if value_type == "List<Int>":
         return isinstance(value, list) and all(is_number_value(item) for item in value)
-    if value_type == "map-string":
+    if value_type == "Map<String>":
         return isinstance(value, dict) and all(
             isinstance(key, str) and bool(key) and isinstance(item, str)
             for key, item in value.items()
@@ -201,6 +201,7 @@ def write_context(
                 pipeline.hset(
                     key,
                     mapping={
+                        "value_type": value_type,
                         "value": serialized,
                         "updated_at": datetime.now(timezone.utc).isoformat(),
                     },
@@ -225,7 +226,10 @@ def pop_context(
 ) -> tuple[bool, Any]:
     """Atomically remove one list item; an empty list returns (False, None)."""
     context_id = _validate_context_id(context_id)
-    if not isinstance(value_type, str) or not value_type.startswith("list-"):
+    if not isinstance(value_type, str) or not (
+        value_type in {"List<String>", "List<Int>"}
+        or value_type.startswith("list-struct:")
+    ):
         raise WorkflowContextError("while_pop Context 类型必须为列表")
     if position not in {"start", "end"}:
         raise WorkflowContextError("while_pop position must be 'start' or 'end'")

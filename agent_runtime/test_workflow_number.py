@@ -1,4 +1,4 @@
-"""Number ports retain numeric values across workflow boundaries and storage."""
+"""Integer ports retain values across workflow boundaries and storage."""
 import json
 import types
 import unittest
@@ -17,60 +17,62 @@ from workflow_structs import StructValidationError, validate_struct_definitions,
 from workflow_validator import WorkflowValidationError, validate_workflow
 
 
-INVALID_NUMBERS = [True, False, None, "12", [], {}, float("nan"), float("inf"), -float("inf")]
+INVALID_NUMBERS = [
+    True, False, None, "12", [], {}, 1.0, -1.25, 1e100,
+    float("nan"), float("inf"), -float("inf"),
+]
 
 
 def workflow_fixture(deserialize=False):
-    input_type = "string" if deserialize else "int"
+    input_type = "String" if deserialize else "Int"
     workflow = {
         "schema_version": "2.0", "name": "number_roundtrip",
         "input_ports": [{"name": "value", "type": input_type}],
-        "output_ports": [{"name": "result", "type": "int"}],
+        "output_ports": [{"name": "result", "type": "Int"}],
         "nodes": [
             {"id": "input", "type": "input", "workflowPorts": [
                 {"id": "workflow:value", "name": "value", "type": input_type}]},
             {"id": "output", "type": "output", "workflowPorts": [
-                {"id": "workflow:result", "name": "result", "type": "int"}]},
+                {"id": "workflow:result", "name": "result", "type": "Int"}]},
         ],
         "connections": [],
     }
     if deserialize:
         workflow["nodes"].insert(1, {"id": "parse", "type": "deserialize_json",
-            "arguments": {"outputs": [{"key": "value", "type": "int"}]}})
+            "arguments": {"outputs": [{"key": "value", "type": "Int"}]}})
         workflow["connections"].extend([
             {"id": "parse-control", "fromId": "input", "fromPortId": "control-out",
              "toId": "parse", "toPortId": "control-in", "type": "control"},
             {"id": "parse-data", "fromId": "input", "fromPortId": "workflow:value",
-             "toId": "parse", "toPortId": "content-in", "type": "string"},
+             "toId": "parse", "toPortId": "content-in", "type": "String"},
         ])
     source, port = ("parse", "value") if deserialize else ("input", "workflow:value")
     workflow["connections"].extend([
         {"id": "control", "fromId": source, "fromPortId": "control-out",
          "toId": "output", "toPortId": "control-in", "type": "control"},
         {"id": "data", "fromId": source, "fromPortId": port,
-         "toId": "output", "toPortId": "workflow:result", "type": "int"},
+         "toId": "output", "toPortId": "workflow:result", "type": "Int"},
     ])
     return workflow
 
 
 class WorkflowNumberTest(unittest.TestCase):
-    def test_finite_numbers_are_valid_without_coercion(self):
-        for value in (0, -12, 7, 0.0, -1.25, 1e100, 10 ** 400):
+    def test_integer_values_are_valid_without_coercion(self):
+        for value in (0, -12, 7, 10 ** 400):
             with self.subTest(value=value):
                 self.assertTrue(is_number_value(value))
-                self.assertIs(validate_value("int", value, {}), value)
-                self.assertIs(_deserialize_json_value(value, "int"), value)
-                self.assertEqual(json.loads(serialize_context("int", value)), value)
-                self.assertEqual(json.loads(serialize_session("int", value)), value)
+                self.assertIs(validate_value("Int", value, {}), value)
+                self.assertIs(_deserialize_json_value(value, "Int"), value)
+                self.assertEqual(json.loads(serialize_context("Int", value)), value)
 
     def test_invalid_numbers_are_rejected_at_typed_value_boundaries(self):
         for value in INVALID_NUMBERS:
             with self.subTest(value=value):
                 self.assertFalse(is_number_value(value))
                 for validate, error in (
-                    (lambda: validate_value("int", value, {}), StructValidationError),
-                    (lambda: _deserialize_json_value(value, "int"), ValueError),
-                    (lambda: serialize_context("int", value), WorkflowContextError),
+                    (lambda: validate_value("Int", value, {}), StructValidationError),
+                    (lambda: _deserialize_json_value(value, "Int"), ValueError),
+                    (lambda: serialize_context("Int", value), WorkflowContextError),
                 ):
                     with self.assertRaises(error):
                         validate()
@@ -78,10 +80,10 @@ class WorkflowNumberTest(unittest.TestCase):
     def test_number_struct_fields_validate_recursively(self):
         definitions = validate_struct_definitions([{
             "id": "metric", "name": "Metric", "color": "#147d78",
-            "fields": [{"name": "value", "type": "int", "required": True}],
+            "fields": [{"name": "value", "type": "Int", "required": True}],
         }])
-        self.assertEqual(validate_value("list-struct:metric", [{"value": 0}, {"value": 1.25}], definitions),
-                         [{"value": 0}, {"value": 1.25}])
+        self.assertEqual(validate_value("list-struct:metric", [{"value": 0}, {"value": 1}], definitions),
+                         [{"value": 0}, {"value": 1}])
         for value in INVALID_NUMBERS:
             with self.subTest(value=value), self.assertRaisesRegex(StructValidationError, r"\$\[0\]\.value"):
                 validate_value("list-struct:metric", [{"value": value}], definitions)
@@ -90,7 +92,7 @@ class WorkflowNumberTest(unittest.TestCase):
         for deserialize in (False, True):
             workflow = workflow_fixture(deserialize)
             validate_workflow(workflow)
-            for value in (0, -12, 0.0, 3.5):
+            for value in (0, -12, 7):
                 with self.subTest(deserialize=deserialize, value=value):
                     graph = parse_workflow(workflow)
                     payload = json.dumps({"value": value}) if deserialize else value
@@ -98,17 +100,17 @@ class WorkflowNumberTest(unittest.TestCase):
                     result = run_scheduled_workflow(graph, 0)["result"]
                     self.assertEqual(result, value)
                     self.assertIs(type(result), type(value))
-        for payload in ('{"value":true}', '{"value":"12"}', '{"value":null}',
+        for payload in ('{"value":true}', '{"value":"12"}', '{"value":null}', '{"value":1.25}',
                         '{"value":NaN}', '{"value":Infinity}', '{"value":1e400}'):
             with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "type mismatch"):
                 graph = parse_workflow(workflow_fixture(True))
                 propagate_workflow_output(graph, graph[0], "workflow:value", payload)
                 run_scheduled_workflow(graph, 0)
 
-    def test_number_cannot_connect_to_content(self):
+    def test_int_cannot_connect_to_string(self):
         workflow = workflow_fixture()
-        workflow["output_ports"][0]["type"] = "string"
-        workflow["nodes"][-1]["workflowPorts"][0]["type"] = "string"
+        workflow["output_ports"][0]["type"] = "String"
+        workflow["nodes"][-1]["workflowPorts"][0]["type"] = "String"
         with self.assertRaises(WorkflowValidationError):
             validate_workflow(workflow)
 
@@ -124,15 +126,15 @@ class WorkflowNumberTest(unittest.TestCase):
             for value in (0, -1.25, True, "3", float("nan"), float("inf")):
                 with self.subTest(kind=kind, output_name=output_name, value=value):
                     node = {"id": "tool", "type": "tool", "successors": {"next": 1},
-                            "arguments": {"tool": "numeric", "parameters": [{"name": "value", "type": "int"}],
-                                          "outputs": [{"name": output_name, "type": "int"}]},
+                            "arguments": {"tool": "numeric", "parameters": [{"name": "value", "type": "Int"}],
+                                          "outputs": [{"name": output_name, "type": "Int"}]},
                             "data_inputs": {"value": [None, None, value]},
                             "data_outputs": {output_name: [[1, "value"]]}}
                     graph = [node, {"data_inputs": {"value": [0, output_name, None]}}]
                     if is_number_value(value):
                         self.assertEqual(_tool_arguments(node), {"value": value})
                     else:
-                        with self.assertRaisesRegex(ValueError, "must match number"):
+                        with self.assertRaisesRegex(ValueError, "must match Int"):
                             _tool_arguments(node)
                     result = value if output_name == "result" else {output_name: value}
                     fake_tool.execute_tool = Mock(return_value=result)
@@ -144,5 +146,5 @@ class WorkflowNumberTest(unittest.TestCase):
                             self.assertEqual(graph[1]["data_inputs"]["value"][2], value)
                             self.assertIs(type(graph[1]["data_inputs"]["value"][2]), type(value))
                         else:
-                            with self.assertRaisesRegex(ValueError, "must match number"):
+                            with self.assertRaisesRegex(ValueError, "must match Int"):
                                 handler(0, graph)

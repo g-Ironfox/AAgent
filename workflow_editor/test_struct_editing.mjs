@@ -10,7 +10,7 @@ const definition = (id, name = id, fields = []) => ({ id, name, color: '#3A7D68'
 const field = (name, type) => ({ name, type, required: true });
 
 test('user-entered Struct name becomes its ID without mutating the draft', () => {
-  const draft = [definition('struct_mvjp3il2_2', 'workflow_payload', [field('content', 'content')])];
+  const draft = [definition('struct_mvjp3il2_2', 'workflow_payload', [field('content', 'String')])];
   const before = structuredClone(draft);
   const { structs, idMap } = prepareStructDefinitions(draft);
   assert.equal(structs[0].id, 'workflow_payload');
@@ -53,8 +53,8 @@ test('renaming preserves connected Struct, list, JSON and Context nodes through 
   const old = 'struct_mvjp3il2_2';
   const workflow = {
     schema_version: '2.0', name: 'renaming',
-    metadata: { structs: [definition(old, 'Profile', [field('display_name', 'content')])] },
-    input_ports: [{ name: 'text', type: 'content' }], output_ports: [],
+    metadata: { structs: [definition(old, 'Profile', [field('display_name', 'String')])] },
+    input_ports: [{ name: 'text', type: 'String' }], output_ports: [],
     nodes: [
       { id: 'input', type: 'input' }, { id: 'output', type: 'output' },
       { id: 'make', type: 'construct_struct', arguments: { struct_id: old }, dataInputPorts: ['display_name'] },
@@ -68,7 +68,7 @@ test('renaming preserves connected Struct, list, JSON and Context nodes through 
       { id: 'each', type: 'foreach', arguments: { item_type: `struct:${old}` } },
     ],
     connections: [
-      { id: 'text', fromId: 'input', fromPortId: 'workflow:text', toId: 'make', toPortId: 'display_name', type: 'content' },
+      { id: 'text', fromId: 'input', fromPortId: 'workflow:text', toId: 'make', toPortId: 'display_name', type: 'String' },
       { id: 'item', fromId: 'make', fromPortId: 'struct-out', toId: 'list', toPortId: `struct:${old}-in-0`, type: `struct:${old}` },
       { id: 'get', fromId: 'make', fromPortId: 'struct-out', toId: 'get', toPortId: 'struct-in', type: `struct:${old}` },
       { id: 'update', fromId: 'make', fromPortId: 'struct-out', toId: 'update', toPortId: 'struct-in', type: `struct:${old}` },
@@ -98,12 +98,12 @@ function structPortRoundTripWorkflow(missing, updates) {
   const connect = (fromId, fromPortId, toId, toPortId, type) => ({
     id: `${fromId}:${fromPortId}:${toId}:${toPortId}`, fromId, fromPortId, toId, toPortId, type,
   });
-  const inputPorts = [{ name: 'text', type: 'content' }];
-  const outputPorts = [{ name: 'result', type: 'content' }];
+  const inputPorts = [{ name: 'text', type: 'String' }];
+  const outputPorts = [{ name: 'result', type: 'String' }];
   const workflow = {
     schema_version: '2.0', name: `struct_ports_${missing}_${updates.length}`,
     metadata: { structs: [definition('Profile', 'Profile', [
-      field('name', 'content'), { name: 'nickname', type: 'content', required: false },
+      field('name', 'String'), { name: 'nickname', type: 'String', required: false },
     ])] },
     input_ports: inputPorts, output_ports: outputPorts,
     nodes: [
@@ -114,12 +114,12 @@ function structPortRoundTripWorkflow(missing, updates) {
       { id: 'output', type: 'output', workflowPorts: outputPorts.map((port) => ({ id: `workflow:${port.name}`, ...port })) },
     ],
     connections: [
-      connect('input', 'workflow:text', 'make', 'name', 'content'),
+      connect('input', 'workflow:text', 'make', 'name', 'String'),
       connect('make', 'struct-out', 'update', 'struct-in', 'struct:Profile'),
       connect('update', 'struct-out', 'get', 'struct-in', 'struct:Profile'),
-      connect('get', 'value-out', 'output', 'workflow:result', 'content'),
-      ...updates.map((name) => connect('input', 'workflow:text', 'update', name, 'content')),
-      ...(missing === 'fallback' ? [connect('input', 'workflow:text', 'get', 'fallback-in', 'content')] : []),
+      connect('get', 'value-out', 'output', 'workflow:result', 'String'),
+      ...updates.map((name) => connect('input', 'workflow:text', 'update', name, 'String')),
+      ...(missing === 'fallback' ? [connect('input', 'workflow:text', 'get', 'fallback-in', 'String')] : []),
     ],
   };
   for (let index = 1; index < workflow.nodes.length; index += 1) {

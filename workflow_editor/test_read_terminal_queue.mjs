@@ -10,7 +10,7 @@ test('read_terminal_queue exposes a list-content output', () => {
   assert.deepEqual(portsForNode(node).map(({ id, type }) => ({ id, type })), [
     { id: 'control-in', type: 'control' },
     { id: 'control-out', type: 'control' },
-    { id: 'list-out', type: 'list-content' },
+    { id: 'list-out', type: 'List<String>' },
   ]);
 });
 
@@ -22,7 +22,7 @@ test('read_terminal_queue preserves control flow and round-trips without argumen
   assert.deepEqual(portsForNode(wait).map(({ id, type }) => ({ id, type })), [
     { id: 'control-in', type: 'control' },
     { id: 'control-out', type: 'control' },
-    { id: 'list-out', type: 'list-content' },
+    { id: 'list-out', type: 'List<String>' },
   ]);
   const nodes = [input, wait, output];
   const connections = [

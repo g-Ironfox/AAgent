@@ -28,7 +28,7 @@ Workflow 2.0 新增 Workflow 局部具名 Struct 类型，并允许 Context 保�
 | `connections` | 是* | connection[] | 控制流和数据连线 |
 | `remote_tools` | 否 | toolContract[] | 旧格式 Remote Tool 名称及接口快照（兼容读取） |
 
-端口对象由 `name` 和 `type` 两个字段组成，例如一个名称为 prompt、类型为 string 的接口端口。节点顶层字段包括必需的 `id`、`type`，可选的字符串 `name`、函数边界标识 `function_id` 及数字 `x`、`y`，以及按类型要求的 `arguments`、`workflowPorts`、`dataInputPorts`、`input_ports`、`output_ports`。`id` 在单个 Workflow 中必须唯一。不支持的节点参数和节点顶层字段会被语义校验拒绝。Schema 是本文约束的机器可读镜像；本文逐节定义其语义，不以 Schema 文件替代协议规则。
+端口对象由 `name` 和 `type` 两个字段组成，例如一个名称为 prompt、类型为 `String` 的接口端口。节点顶层字段包括必需的 `id`、`type`，可选的字符串 `name`、函数边界标识 `function_id` 及数字 `x`、`y`，以及按类型要求的 `arguments`、`workflowPorts`、`dataInputPorts`、`input_ports`、`output_ports`。`id` 在单个 Workflow 中必须唯一。不支持的节点参数和节点顶层字段会被语义校验拒绝。Schema 是本文约束的机器可读镜像；本文逐节定义其语义，不以 Schema 文件替代协议规则。
 
 规范化后持久化的 Workflow 必须包含表中标为必需的字段；`connections` 即使为空也必须显式保存。管理端创建/更新请求允许省略 `connections`、`description`、`metadata` 和 `remote_tools`，服务端分别补为 `[]`、`""`、`{}`、`[]` 后再保存，因此 `connections` 在 API 请求中可省略，但在本规范的规范化 Workflow JSON 中必需（表中 *）。Workflow 根对象和 metadata 均不包含 `name`；文件名由工作区文件记录提供。旧文件的名称字段在兼容读取时移除，保存和导出不再生成。`description` 最大长度 2000。`metadata` 允许 `structs`、`tools`、`functions` 和可选的 `max_execution_time_seconds`；前三者缺省为空数组，未配置时不设时限。`metadata.tools` 最多 100 项。输入和输出接口各最多 50 个端口，每个端口名称长度为 1–80。`nodes` 必须有 1–200 个元素；`connections` 最多 1000 条；`remote_tools` 最多 100 项。通过管理端 HTTP API 写入 Workflow 时，请求体上限为 512 KiB。
 
@@ -38,13 +38,13 @@ Workflow 2.0 新增 Workflow 局部具名 Struct 类型，并允许 Context 保�
 
 ## 3. 数据类型与 Struct 声明
 
-内建数据类型为 `string`、`int`、`map-string`、`list-string` 和 `list-int`。`int` 可用于 Workflow 输入/输出、数据连线、Struct 字段、Tool 接口、Context，以及 `deserialize_json` 输出。Tool schema 中的 `int` 和 `integer` 均映射为 `int`；传递时保留数值，不自动与 `string` 转换；需要文本时使用 `number_to_content` 显式转换。
+内建数据类型为 `String`、`Int`、`Map<String>`、`List<String>` 和 `List<Int>`。`Int` 可用于 Workflow 输入/输出、数据连线、Struct 字段、Tool 接口、Context，以及 `deserialize_json` 输出。Tool JSON Schema 中的 `integer` 映射为 `Int`，`array` 映射为 `List<String>`，未标注类型的参数默认为 `String`；传递时保留整数值，不自动与 `String` 转换；需要文本时使用 `number_to_content` 显式转换。
 
 ### 3.1 Struct 类型标识
 
 Struct 是 Workflow 局部类型，不是全局注册类型。标识形式为 `struct:<id>`，Struct 列表为 `list-struct:<id>`。`<id>` 必须匹配 `^[A-Za-z_][A-Za-z0-9_]*$`，并区分大小写。
 
-Struct 类型可用于 Workflow 内部数据端口、节点参数和 Context；不得用于 Workflow 输入/输出接口、`metadata.tools` 或兼容字段 `remote_tools` 的接口快照。需要跨 Workflow 或服务边界传递时，先用 `struct_to_json` 转成 `string`，接收方再用 `json_to_struct` 校验和恢复。
+Struct 类型可用于 Workflow 内部数据端口、节点参数和 Context；不得用于 Workflow 输入/输出接口、`metadata.tools` 或兼容字段 `remote_tools` 的接口快照。需要跨 Workflow 或服务边界传递时，先用 `struct_to_json` 转成 `String`，接收方再用 `json_to_struct` 校验和恢复。
 
 ### 3.2 声明格式
 
@@ -64,8 +64,8 @@ Struct 类型可用于 Workflow 内部数据端口、节点参数和 Context；�
       "name": "profile",
       "color": "#3A7D68",
       "fields": [
-        {"name": "display_name", "type": "string", "required": true},
-        {"name": "nickname", "type": "string", "required": false}
+        {"name": "display_name", "type": "String", "required": true},
+        {"name": "nickname", "type": "String", "required": false}
       ]
     }
   ]
@@ -82,11 +82,11 @@ Struct 值使用 JSON object 表示，属性名必须来自该 Struct 的字段�
 
 | 类型 | JSON 值约束 |
 | --- | --- |
-| `string` | string |
-| `int` | 整数；不接受 boolean、浮点数、null 或数字字符串 |
-| `list-int` | 整数数组；允许空数组，元素遵循 `int` 校验规则 |
-| `list-string` | 字符串数组；用于 LLM 输入时，每项是包含合法 `role` 和字符串 `string` 的 Message JSON 字符串 |
-| `map-string` | 属性名非空的 object，所有属性值均为 string |
+| `String` | string |
+| `Int` | 整数；不接受 boolean、浮点数、null 或数字字符串 |
+| `List<Int>` | 整数数组；允许空数组，元素遵循 `Int` 校验规则 |
+| `List<String>` | 字符串数组；用于 LLM 输入时，每项是包含合法 `role` 和字符串 `content` 的 Message JSON 文本 |
+| `Map<String>` | 属性名非空的 object，所有属性值均为 string |
 
 Struct 定义可引用其他已声明 Struct 或其列表，但定义之间不得循环引用。Agent 与管理端在接受 Workflow 时递归检查 Struct 声明；运行时 Struct 节点、Context 存取及 JSON 转换递归验证 Struct 值。一般数据边不会自动对所有内建类型进行全局递归校验。Struct 是结构化值，不等同于任意 JSON object。
 
@@ -103,8 +103,8 @@ Struct 节点都是普通控制流节点：每个节点有 `control-in` 和 `con
 | `construct_struct` | `struct_id` | 每个声明字段一个端口，端口 ID 为字段名 | `struct-out`，类型为 `struct:<id>` | 从字段输入组装对象；缺失可选字段省略，缺失必填字段时报错；结果递归校验。 |
 | `struct_get` | `struct_id`、`field`、`missing`、`has_fallback` | `struct-in`；仅当 `missing` 为 `fallback` 时还需 `fallback-in` | `value-out`，类型为所选字段类型 | 校验输入对象并取出字段。字段缺失时 `missing: error` 报错；`missing: fallback` 使用并校验 fallback。Fallback 只允许用于可选字段，且 `has_fallback` 必须与模式一致。 |
 | `struct_update` | `struct_id`、`updates`、`remove_fields` | `struct-in` 及 `updates` 中每个字段对应的同名端口 | `struct-out`，类型为 `struct:<id>` | 复制并校验输入对象，移除列出的可选字段，再以有值的更新输入覆盖字段，最后递归校验输出。必填字段不可移除；更新和移除集合不得重叠。`struct-in` 和每个 updates 端口都必须连接；若更新端口的运行值为 `None`，保留原字段值。 |
-| `struct_to_json` | `value_type`，仅允许已声明的 `struct:<id>` 或 `list-struct:<id>` | `value-in`，类型为 `value_type` | `content-out`，类型为 `string` | 校验 Struct 值后序列化为紧凑 JSON 文本并保留 Unicode 字符。 |
-| `json_to_struct` | `value_type`，仅允许已声明的 `struct:<id>` 或 `list-struct:<id>` | `content-in`，类型为 `string` | `value-out`，类型为 `value_type` | 解析 JSON 文本并按目标 Struct 类型递归校验；无效 JSON 或不匹配的值报错。 |
+| `struct_to_json` | `value_type`，仅允许已声明的 `struct:<id>` 或 `list-struct:<id>` | `value-in`，类型为 `value_type` | `content-out`，类型为 `String` | 校验 Struct 值后序列化为紧凑 JSON 文本并保留 Unicode 字符。 |
+| `json_to_struct` | `value_type`，仅允许已声明的 `struct:<id>` 或 `list-struct:<id>` | `content-in`，类型为 `String` | `value-out`，类型为 `value_type` | 解析 JSON 文本并按目标 Struct 类型递归校验；无效 JSON 或不匹配的值报错。 |
 
 `struct_get.missing` 取值为 `error` 或 `fallback`，`has_fallback` 为 boolean。`struct_update.updates` 和 `remove_fields` 均为字段名数组，元素不可重复且必须是声明字段。`construct_struct.dataInputPorts` 必须恰好包含该 Struct 的全部字段名；`struct_update.dataInputPorts` 必须恰好包含 `struct-in` 和所有更新字段；`struct_get.dataInputPorts` 为 `missing: error` 时恰为 `["struct-in"]`，为 `missing: fallback` 时恰为 `["struct-in", "fallback-in"]`；`struct_to_json` 固定为 `["value-in"]`，`json_to_struct` 固定为 `["content-in"]`。这些节点的端口序列化必须与 metadata 重新推导的结果完全一致。
 
@@ -121,27 +121,27 @@ Struct 节点都是普通控制流节点：每个节点有 `control-in` 和 `con
         "name": "Profile",
         "color": "#3A7D68",
         "fields": [
-          {"name": "display_name", "type": "string", "required": true},
-          {"name": "nickname", "type": "string", "required": false}
+        {"name": "display_name", "type": "String", "required": true},
+        {"name": "nickname", "type": "String", "required": false}
         ]
       }
     ]
   },
-  "input_ports": [{"name": "display_name", "type": "string"}],
-  "output_ports": [{"name": "name", "type": "string"}],
+  "input_ports": [{"name": "display_name", "type": "String"}],
+  "output_ports": [{"name": "name", "type": "String"}],
   "nodes": [
-    {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:display_name", "name": "display_name", "type": "string"}]},
+    {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:display_name", "name": "display_name", "type": "String"}]},
     {"id": "construct", "type": "construct_struct", "arguments": {"struct_id": "profile"}, "dataInputPorts": ["display_name"]},
     {"id": "get_name", "type": "struct_get", "arguments": {"struct_id": "profile", "field": "display_name", "missing": "error", "has_fallback": false}, "dataInputPorts": ["struct-in"]},
-    {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:name", "name": "name", "type": "string"}]}
+    {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:name", "name": "name", "type": "String"}]}
   ],
   "connections": [
     {"fromId": "input", "fromPortId": "control-out", "toId": "construct", "toPortId": "control-in", "type": "control"},
     {"fromId": "construct", "fromPortId": "control-out", "toId": "get_name", "toPortId": "control-in", "type": "control"},
     {"fromId": "get_name", "fromPortId": "control-out", "toId": "output", "toPortId": "control-in", "type": "control"},
-    {"fromId": "input", "fromPortId": "workflow:display_name", "toId": "construct", "toPortId": "display_name", "type": "string"},
+    {"fromId": "input", "fromPortId": "workflow:display_name", "toId": "construct", "toPortId": "display_name", "type": "String"},
     {"fromId": "construct", "fromPortId": "struct-out", "toId": "get_name", "toPortId": "struct-in", "type": "struct:profile"},
-    {"fromId": "get_name", "fromPortId": "value-out", "toId": "output", "toPortId": "workflow:name", "type": "string"}
+    {"fromId": "get_name", "fromPortId": "value-out", "toId": "output", "toPortId": "workflow:name", "type": "String"}
   ]
 }
 ```
@@ -152,20 +152,20 @@ Struct 节点都是普通控制流节点：每个节点有 `control-in` 和 `con
 
 | 节点 | 输入 | 输出 |
 | --- | --- | --- |
-| `context_create` | `initial-value`：`value_type` | `context-id`：`string` |
-| `context_read` | `context_id_source` 为 `port` 时使用 `context-id`：`string`；为 `fixed` 时无 ID 输入 | `value-out`：`value_type` |
-| `context_write` | `context_id_source` 为 `port` 时使用 `context-id`：`string`；另有 `value-in`：`value_type` | `context-id`：`string`、`value-out`：`value_type` |
+| `context_create` | `initial-value`：`value_type` | `context-id`：`String` |
+| `context_read` | `context_id_source` 为 `port` 时使用 `context-id`：`String`；为 `fixed` 时无 ID 输入 | `value-out`：`value_type` |
+| `context_write` | `context_id_source` 为 `port` 时使用 `context-id`：`String`；另有 `value-in`：`value_type` | `context-id`：`String`、`value-out`：`value_type` |
 
 `context_create.context_id` 省略时生成 ID；若显式提供，必须是非空白字符串且该 ID 在 Context 存储中尚不存在。空字符串不是规范化 Workflow 中的生成 ID 表示，Schema 会拒绝它。读写节点的 `context_id_source` 为 `port` 或 `fixed`；固定来源必须给出非空 `context_id`。读写时 Context ID 必须存在，所属 invocation 必须为当前调用或其祖先调用，且声明类型必须匹配，否则操作失败。写入值在存储前递归验证，读取值在返回前再次验证；读写会刷新存储 TTL。
 
-每次 Workflow 执行拥有独立 invocation。子进程可以通过 Context ID 读取、写入或弹出父 Workflow 及更上层祖先调用创建的 Context；嵌套子进程执行会继承完整祖先链。Context ID 可以通过 `string` 接口传入，也可使用已知的固定 ID。其他独立执行、兄弟调用或已返回的子进程执行不在访问范围内；父 Workflow 不能反向访问子进程执行的 Context。值以 JSON 序列化存储，默认 TTL 为 86400 秒，单个序列化值默认最大 1048576 字节；部署可分别通过 `WORKFLOW_CONTEXT_TTL_SECONDS` 和 `WORKFLOW_CONTEXT_MAX_VALUE_BYTES` 调整。每次执行仅在自身结束（成功或失败）时尝试清理自己创建的 Context，子进程执行结束不会清理祖先 Context；清理失败会记日志，TTL 是兜底。Context ID 是不透明字符串。访问 Struct Context 时，子进程仍须声明相同 ID 且兼容的 Struct 类型；祖先的 Struct 声明不会自动导入。
+每次 Workflow 执行拥有独立 invocation。子进程可以通过 Context ID 读取、写入或弹出父 Workflow 及更上层祖先调用创建的 Context；嵌套子进程执行会继承完整祖先链。Context ID 可以通过 `String` 接口传入，也可使用已知的固定 ID。其他独立执行、兄弟调用或已返回的子进程执行不在访问范围内；父 Workflow 不能反向访问子进程执行的 Context。值以 JSON 序列化存储，默认 TTL 为 86400 秒，单个序列化值默认最大 1048576 字节；部署可分别通过 `WORKFLOW_CONTEXT_TTL_SECONDS` 和 `WORKFLOW_CONTEXT_MAX_VALUE_BYTES` 调整。每次执行仅在自身结束（成功或失败）时尝试清理自己创建的 Context，子进程执行结束不会清理祖先 Context；清理失败会记日志，TTL 是兜底。Context ID 是不透明字符串。访问 Struct Context 时，子进程仍须声明相同 ID 且兼容的 Struct 类型；祖先的 Struct 声明不会自动导入。
 
 
 ## 6. 类型边界与连线
 
-Struct 类型只在当前 Workflow 内有效。Workflow 的 `input_ports` / `output_ports`，以及 `remote_tools` 中的工具接口快照均不得声明 Struct 类型。外部数据若需跨边界传递，必须先使用 `struct_to_json` 转换为 `string`，接收侧再用 `json_to_struct` 按本地声明解析和校验。
+Struct 类型只在当前 Workflow 内有效。Workflow 的 `input_ports` / `output_ports`，以及 `remote_tools` 中的工具接口快照均不得声明 Struct 类型。外部数据若需跨边界传递，必须先使用 `struct_to_json` 转换为 `String`，接收侧再用 `json_to_struct` 按本地声明解析和校验。
 
-数据连线的 `type` 必须与源端口、目标端口的推导类型完全一致。Struct 类型及 Struct 列表只允许连接到同类型端口；不同 Struct ID、Struct 与 Struct 列表、或 Struct 与普通 JSON `string` 之间不得直接连接。JSON 转换节点的 `string` 端口是显式边界，不会自动转换类型。控制连线规则见第 10 节。
+数据连线的 `type` 必须与源端口、目标端口的推导类型完全一致。Struct 类型及 Struct 列表只允许连接到同类型端口；不同 Struct ID、Struct 与 Struct 列表、或 Struct 与普通 JSON `String` 之间不得直接连接。JSON 转换节点的 `String` 端口是显式边界，不会自动转换类型。控制连线规则见第 10 节。
 
 ## 7. 校验与执行
 
@@ -189,11 +189,11 @@ Workflow 2.0 的 `schema_version` 必须精确为字符串 `2.0`。Agent 和管�
 
 | 类型 | 值语义 |
 | --- | --- |
-| `string` | 字符串 |
-| `list-string` | 字符串数组 |
-| `int` | 整数 |
-| `list-int` | 整数数组 |
-| `map-string` | 非空字符串键到字符串值的对象 |
+| `String` | 字符串 |
+| `List<String>` | 字符串数组 |
+| `Int` | 整数 |
+| `List<Int>` | 整数数组 |
+| `Map<String>` | 非空字符串键到字符串值的对象 |
 
 接口 `port` 必须恰含 `name`、`type`。名称非空；同一输入或输出接口数组内，端口名经去除首尾空白、忽略大小写后不得重复。依赖对象必须恰含 `name`、`input_ports`、`output_ports`；依赖名非空，同一依赖数组内不得重复，Remote Tool 名称比较时去除首尾空白并忽略大小写。
 
@@ -211,7 +211,7 @@ Workflow 2.0 的 `schema_version` 必须精确为字符串 `2.0`。Agent 和管�
 
 ### 9.3 内建节点参数、数据端口和语义
 
-规范数据类型为 `string`、`int`、`map-string`、`list-string`、`list-int`，以及已声明的 Struct 类型。`list-int` 是整数数组，允许空数组；元素必须为 JSON 整数，不接受 boolean、浮点数或数字字符串。Workflow / Function 输入输出、工具端口、Context、Struct 字段及 JSON 转换均支持 `list-int`。`construct_list`、`list_append`、`foreach` 的 `item_type` 支持 `int`，对应列表端口为 `list-int`，元素端口为 `int`；`list_get`、`list_length`、`list_slice`、`while_pop` 的列表 `value_type` 同样支持 `list-int`。`list_get` 的下标及切片边界也必须是整数。
+规范数据类型为 `String`、`Int`、`Map<String>`、`List<String>`、`List<Int>`，以及已声明的 Struct 类型。`List<Int>` 是整数数组，允许空数组；元素必须为 JSON 整数，不接受 boolean、浮点数或数字字符串。Workflow / Function 输入输出、工具端口、Context、Struct 字段及 JSON 转换均支持 `List<Int>`。`construct_list`、`list_append`、`foreach` 的 `item_type` 支持 `Int`，对应列表端口为 `List<Int>`，元素端口为 `Int`；`list_get`、`list_length`、`list_slice`、`while_pop` 的列表 `value_type` 同样支持 `List<Int>`。`list_get` 的下标及切片边界也必须是整数。
 
 除表中标明的控制端口外，普通执行节点均有 `control-in`、`control-out`。Input 仅有 `control-out`；Output 仅有 `control-in`。Router、Foreach 和 While Pop 的特殊控制端口见第 10 节。
 
@@ -219,30 +219,30 @@ Workflow 2.0 的 `schema_version` 必须精确为字符串 `2.0`。Agent 和管�
 | --- | --- | --- | --- |
 | `input` | 无 | 无 | 根 `input_ports` 的 `workflow:<name>` |
 | `output` | 无 | 根 `output_ports` 的 `workflow:<name>` | 无 |
-| `router` | `branches` | `content-in: string` | 分支控制端口，见第 10 节 |
-| `construct_message` | 可选 `role`、`role_source` | `content-in: string`；可选 `reasoning-in: string`、`tool-calls-in: list-string`、`tool-call-id-in: string`；role_source 为 `port` 时另有 `role-in: string` | `content-out: string`（紧凑 Message JSON 字符串） |
-| `construct_content` | `append_items` | 每个 port 项对应一个 string 输入 | `content-out: string` |
-| `construct_map_content` | `mappings` | 每个 port 条目对应一个 string 输入 | `map-out: map-string` |
-| `map_content_get` | 无 | `map-in: map-string`、`key-in: string` | `content-out: string` |
-| `output_to_terminal` | 无 | `content-in: string` | 无 |
-| `read_terminal_queue` | 无 | 无 | `list-out: list-string`；消费当前终端进程的未读消息，队列为空时挂起 |
-| `deserialize_json` | `outputs: [{key,type}]` | `content-in: string`，内容为 JSON object 文本 | 每个 key 一个对应 type 的端口 |
+| `router` | `branches` | `content-in: String` | 分支控制端口，见第 10 节 |
+| `construct_message` | 可选 `role`、`role_source` | `content-in: String`；可选 `reasoning-in: String`、`tool-calls-in: List<String>`、`tool-call-id-in: String`；role_source 为 `port` 时另有 `role-in: String` | `content-out: String`（紧凑 Message JSON 字符串） |
+| `construct_content` | `append_items` | 每个 port 项对应一个 String 输入 | `content-out: String` |
+| `construct_map_content` | `mappings` | 每个 port 条目对应一个 String 输入 | `map-out: Map<String>` |
+| `map_content_get` | 无 | `map-in: Map<String>`、`key-in: String` | `content-out: String` |
+| `output_to_terminal` | 无 | `content-in: String` | 无 |
+| `read_terminal_queue` | 无 | 无 | `list-out: List<String>`；消费当前终端进程的未读消息，队列为空时挂起 |
+| `deserialize_json` | `outputs: [{key,type}]` | `content-in: String`，内容为 JSON object 文本 | 每个 key 一个对应 type 的端口 |
 | `construct_list` | `item_type`、`initial_value_count` | `<item_type>-in-0` 至 `<item_type>-in-(count-1)` | `list-out: list-<item_type>` |
-| `list_slice` | `value_type`（`list-string`、`list-int` 或已声明的 `list-struct:<id>`），可选 `start_source/start`、`stop_source/stop`、`step_source/step` | `list-in: value_type`；可选 `start-in` / `stop-in` / `step-in: int` | `list-out: value_type`，与输入类型相同 |
-| `list_get` | `value_type`（`list-string`、`list-int` 或已声明的 `list-struct:<id>`）、`index_source`（`port`/`fixed`）、`index`（固定模式） | `list-in: value_type`、`index-in: int`（仅 `port` 模式） | `item-out`，类型为列表元素类型 |
-| `list_length` | `value_type`，必须为 `list-string`、`list-int` 或已声明的 `list-struct:<id>` | `list-in: value_type` | `length-out: int` |
+| `list_slice` | `value_type`（`List<String>`、`List<Int>` 或已声明的 `list-struct:<id>`），可选 `start_source/start`、`stop_source/stop`、`step_source/step` | `list-in: value_type`；可选 `start-in` / `stop-in` / `step-in: Int` | `list-out: value_type`，与输入类型相同 |
+| `list_get` | `value_type`（`List<String>`、`List<Int>` 或已声明的 `list-struct:<id>`）、`index_source`（`port`/`fixed`）、`index`（固定模式） | `list-in: value_type`、`index-in: Int`（仅 `port` 模式） | `item-out`，类型为列表元素类型 |
+| `list_length` | `value_type`，必须为 `List<String>`、`List<Int>` 或已声明的 `list-struct:<id>` | `list-in: value_type` | `length-out: Int` |
 | `list_append` | `item_type`、`position` | `list-in: list-<item_type>`、`item-in: <item_type>` | `list-out: list-<item_type>` |
 | `foreach` | `item_type` | `list-in: list-<item_type>` | `item-out: <item_type>`；控制端口见第 10 节 |
-| `while_pop` | `value_type`、可选 `position`、`context_id_source`、`context_id` | port 模式下 `context-id: string` | `item-out: <value_type 去除 list- 前缀>`；控制端口同 Foreach |
-| `llm` | `model`、`think`、`tool_calls`、`tools` | `messages-in: list-string`（每项为 Message JSON 字符串） | `output: string`；配置启用时有 `reasoning: string`、`tool_calls: list-string` |
+| `while_pop` | `value_type`、可选 `position`、`context_id_source`、`context_id` | port 模式下 `context-id: String` | `item-out: <value_type 去除 list- 前缀>`；控制端口同 Foreach |
+| `llm` | `model`、`think`、`tool_calls`、`tools` | `messages-in: List<String>`（每项为 Message JSON 字符串） | `output: String`；配置启用时有 `reasoning: String`、`tool_calls: List<String>` |
 | `tool` | `tool`、`parameters: port[]`、`outputs: port[]`、可选 `mode`（仅 sync）、`timeout_ms` | 每个 parameters 端口 | 同步返回每个 outputs 端口 |
-| `local_tool`（兼容） | `tool`、`parameters: string[]` | 每个参数名一个 string 输入 | `output: string` |
+| `local_tool`（兼容） | `tool`、`parameters: string[]` | 每个参数名一个 String 输入 | `output: String` |
 | `remote_sync_tool` | `tool`、`parameters: port[]`、`outputs: port[]`、可选 `timeout_ms` | 每个 parameters 端口 | 每个 outputs 端口 |
-| `remote_async_tool` | `tool`、`parameters: port[]`、可选 `timeout_ms`、`callback` | 每个 parameters 端口 | `task_id: string` |
-| `context_create` | `value_type`、可选 `context_id` | `initial-value: value_type` | `context-id: string` |
-| `context_read` | `value_type`、可选 `context_id_source`、`context_id` | port 模式下 `context-id: string` | `value-out: value_type` |
-| `context_write` | `value_type`、可选 `context_id_source`、`context_id` | port 模式下 `context-id: string`，以及 `value-in: value_type` | `context-id: string`、`value-out: value_type` |
-| `spawn_and_wait_subprocess` | 无 | `workflow-file`、`arguments-json`（均 string） | `result-json`、`error-json`（均 string）；可选 `error-out` 控制出口 |
+| `remote_async_tool` | `tool`、`parameters: port[]`、可选 `timeout_ms`、`callback` | 每个 parameters 端口 | `task_id: String` |
+| `context_create` | `value_type`、可选 `context_id` | `initial-value: value_type` | `context-id: String` |
+| `context_read` | `value_type`、可选 `context_id_source`、`context_id` | port 模式下 `context-id: String` | `value-out: value_type` |
+| `context_write` | `value_type`、可选 `context_id_source`、`context_id` | port 模式下 `context-id: String`，以及 `value-in: value_type` | `context-id: String`、`value-out: value_type` |
+| `spawn_and_wait_subprocess` | 无 | `workflow-file`、`arguments-json`（均 `String`） | `result-json`、`error-json`（均 `String`）；可选 `error-out` 控制出口 |
 
 参数必需性和缺省值如下。节点 `arguments` 若省略，等价于空对象；必需参数未提供的节点无效。除列明字段外，节点不得携带其他 arguments 属性。
 
@@ -280,27 +280,27 @@ Workflow 2.0 的 `schema_version` 必须精确为字符串 `2.0`。Agent 和管�
 - `construct_content.append_items` 必须为非空数组。每项是 object，`type` 必须为 `fixed` 或 `port`。固定项恰含 `type`、`value`，且 value 为字符串；端口项恰含 `type`、`port_id`，且 port_id 为非空字符串。端口 ID 不重复，且端口项 ID 集合与 `dataInputPorts` 一致。按条目顺序拼接；运行时缺失的端口值跳过，非字符串值转换为字符串。
 - `construct_map_content.mappings` 必须为非空数组。每项必须包含非空字符串 `key` 且 key 唯一。固定值项含 `key`、`value`，可以附 `value_source` 且其值必须为 `fixed`；value 为字符串。端口项恰含 `key`、`value_source`、`port_id`，其中 value_source 固定为 `port`，port_id 非空且唯一，不得为控制端口，并与 `dataInputPorts` 一致。端口运行值必须为已提供的字符串；输出保留条目顺序。
 - `map_content_get` 按 key 查值；查不到时执行失败。
-- `read_terminal_queue` 从当前终端进程的 Redis `input_queue` 缓冲区读取全部未消费消息，按到达顺序输出到 `list-out: list-string`。读取时通过 Redis 事务原子取出并清空当前批次，立即将值传播到下游输入端口，不等待时间片结束或工作流进度提交；出队事务完成后新追加的消息留给下次读取，同一时间片内后续读取不会重复获得已消费消息。消费完成后即使后续节点或进程提交失败，也不将消息放回队列。队列为空时保留当前节点为待执行节点，将进程设为 `blocked`，`wait_for` 指向关联终端进程的 `terminal_message`。终端事件必须携带 `terminal_id` 和文本 `string`；内核原子追加正文并唤醒等待者，唤醒后重试本节点。有消息在检查队列与挂起提交之间到达时，提交会发现队列非空并保持进程就绪。就绪、运行或等待子进程退出期间到达的输入也会保存在被路由到的终端进程中。MongoDB 终端历史仅供 WebUI 展示，不参与内核消费。终端输出不进入输入缓冲区。进程完成、失败或终止时清空其终端缓冲区。
+- `read_terminal_queue` 从当前终端进程的 Redis `input_queue` 缓冲区读取全部未消费消息，按到达顺序输出到 `list-out: List<String>`。读取时通过 Redis 事务原子取出并清空当前批次，立即将值传播到下游输入端口，不等待时间片结束或工作流进度提交；出队事务完成后新追加的消息留给下次读取，同一时间片内后续读取不会重复获得已消费消息。消费完成后即使后续节点或进程提交失败，也不将消息放回队列。队列为空时保留当前节点为待执行节点，将进程设为 `blocked`，`wait_for` 指向关联终端进程的 `terminal_message`。终端事件必须携带 `terminal_id` 和文本 `String`；内核原子追加正文并唤醒等待者，唤醒后重试本节点。有消息在检查队列与挂起提交之间到达时，提交会发现队列非空并保持进程就绪。就绪、运行或等待子进程退出期间到达的输入也会保存在被路由到的终端进程中。MongoDB 终端历史仅供 WebUI 展示，不参与内核消费。终端输出不进入输入缓冲区。进程完成、失败或终止时清空其终端缓冲区。
 - `output_to_terminal` 将 `content-in` 非空字符串追加到当前进程关联的终端，不产生事件，并沿控制流继续执行。
-- `deserialize_json.outputs` 必须为非空数组，key 非空且唯一，type 为五种内建数据类型之一。输入必须解析为 object，且包含每个配置 key。除 `string` 外，值须符合声明类型；`string` 保持字符串原值，非字符串值（包括 null）紧凑 JSON 序列化为字符串；`list-string` 对每个元素执行相同转换。其余内建类型严格按类型验证。
-- `construct_list.item_type` 允许 `string`、`int` 或已声明的 `struct:<id>`；`initial_value_count` 为 0 到 20 的整数。`dataInputPorts` 必须恰为该数量的 `<item_type>-in-N` 端口。输出列表类型分别为 `list-string`、`list-int` 或 `list-struct:<id>`。
-- `list_get.value_type` 必填，允许 `list-string`、`list-int` 或已声明的 `list-struct:<id>`。`list-in` 连线必须匹配所选列表类型，端口模式下 `index-in` 为 `int`；`item-out` 类型为去掉 `list-` 前缀的元素类型。控制端口为 `control-in` / `control-out`。下标采用 Python 列表索引规则：从 `0` 开始，支持负数从末尾倒数（`-1` 为最后一个，`-2` 为倒数第二个）；必须为整数（不接受 boolean、浮点数或数字字符串）；下标越界（含空列表）、输入缺失、输入不是列表或元素类型不符时执行失败，不输出元素。读取不修改原列表，输出按通常的数据传播规则深拷贝。`index_source` 可选 `port`（默认，兼容旧流程）或 `fixed`。`port` 从 `index-in: int` 读取下标；`fixed` 使用 `arguments.index`（必填整数，支持负数），不提供 `index-in` 端口；两种模式采用相同的越界和类型校验。
-- `list_slice.value_type` 必填，允许 `list-string`、`list-int` 或已声明的 `list-struct:<id>`；起点、终点和步长分别通过 `start_source`、`stop_source`、`step_source` 选择 `port`（默认）或 `fixed`，可混合使用。`port` 模式暴露对应的可选 `int` 端口 `start-in`、`stop-in`、`step-in`，未连接时按 `None` 处理；`fixed` 模式隐藏对应端口，从 `start`、`stop`、`step` 读取整数，未填写或为 `null` 时按 `None` 处理。固定步长不得为 0。执行直接采用 Python `list[start:stop:step]` 语义，包括负下标、负步长、截断和空结果；步长为 0 或边界不是整数时报错。输出 `list-out` 保持所选列表类型，不修改输入。
-- `number_to_content` 无节点参数，控制端口为 `control-in` / `control-out`；固定输入为 `number-in: int`，输出为 `content-out: string`。执行时要求输入已提供且为 JSON 整数（不接受 boolean、浮点数、字符串或 null），将整数的十进制表示输出为字符串并继续控制流，例如 `42` → `"42"`、`-1` → `"-1"`。
-- `list_length.value_type` 必填，允许 `list-string`、`list-int` 或已声明的 `list-struct:<id>`；`list-in` 的连线类型必须与所选类型精确匹配。控制端口为 `control-in` / `control-out`。执行时要求输入已提供且为符合声明类型的列表，递归校验 Struct 元素；不修改输入，通过 `length-out: int` 输出非负整数，空列表返回 `0`，随后沿控制流继续。
-- `list_append.item_type` 允许 `string`、`int` 或已声明的 `struct:<id>`；`position` 只允许 `start` 或 `end`，输入和输出列表类型为对应的 `list-<item_type>`。
-- `while_pop.value_type` 必须是 `list-string`、`list-int` 或本 Workflow 声明的 `list-struct:<id>`。每轮从 Context 列表原子弹出一项；`position` 为 `end`（默认，末尾）或 `start`（最前）。Context 为空时退出，详情见 10.4。
-- `foreach.item_type` 允许 `string`、`int` 或已声明的 `struct:<id>`。逐项输出列表元素，列表耗尽后退出循环；空列表直接退出。
-- `construct_tool` 生成单个 Tool 定义，输出 `tool-out: string`，可接 `construct_list(item_type: string)` 组成 LLM 工具列表。`tool_name`、`description`、`schema` 和 `required` 各自支持 `fixed` / `port` 来源；动态字段分别使用 `name-in: string`、`description-in: string`、`schema-in: string`（JSON Schema 文本）、`required-in: list-string`。Schema 必须是 Draft 2020-12 中的 object 参数 Schema，必填名须属于其 properties。省略 `required` 时保留 Schema 自带的 required，显式空数组用于清除必填项。编辑器可从本地 Workflow 函数生成名称和输入参数 Schema。\n- `llm.model` 在管理端保存及执行时必须为有效且已启用模型标识；通用静态契约校验器不保证验证模型存在。`llm.tools_source` 缺省为 `declared`，保持既有行为：`llm.tools` 是可选默认工具子集，未设置时使用 `metadata.tools` 中全部工具；`available-tools-in: list-string` 输入仍接收 metadata 工具名称。设为 `definitions` 时改由必须连接的 `tools-in: list-string` 接收完整 Tool JSON 文本列表，每项为 `{"type":"function","function":{"name":"...","description":"...","parameters":{"type":"object","properties":{},"required":[]}}}`；空列表表示本次不提供工具。Agent 校验 JSON、JSON Schema、required 参数名及名称唯一性，且不要求这些工具预先登记。`think` 控制推理参数及 reasoning 输出端口；`tool_calls` 控制工具输入和 `tool_calls` 输出端口。think 关闭时按 Provider 发送对应关闭参数。`tool_calls` 输出为 JSON 文本组成的 `list-string`，每项保留模型的调用 ID、工具名和 arguments JSON 文本；生成调用不代表 Workflow 自动执行工具。
+- `deserialize_json.outputs` 必须为非空数组，key 非空且唯一，type 为五种内建数据类型之一。输入必须解析为 object，且包含每个配置 key。除 `String` 外，值须符合声明类型；`String` 保持字符串原值，非字符串值（包括 null）紧凑 JSON 序列化为字符串；`List<String>` 对每个元素执行相同转换。其余内建类型严格按类型验证。
+- `construct_list.item_type` 允许 `String`、`Int` 或已声明的 `struct:<id>`；`initial_value_count` 为 0 到 20 的整数。`dataInputPorts` 必须恰为该数量的 `<item_type>-in-N` 端口。输出列表类型分别为 `List<String>`、`List<Int>` 或 `list-struct:<id>`。
+- `list_get.value_type` 必填，允许 `List<String>`、`List<Int>` 或已声明的 `list-struct:<id>`。`list-in` 连线必须匹配所选列表类型，端口模式下 `index-in` 为 `Int`；`item-out` 类型为去掉 `list-` 前缀的元素类型。控制端口为 `control-in` / `control-out`。下标采用 Python 列表索引规则：从 `0` 开始，支持负数从末尾倒数（`-1` 为最后一个，`-2` 为倒数第二个）；必须为整数（不接受 boolean、浮点数或数字字符串）；下标越界（含空列表）、输入缺失、输入不是列表或元素类型不符时执行失败，不输出元素。读取不修改原列表，输出按通常的数据传播规则深拷贝。`index_source` 可选 `port`（默认，兼容旧流程）或 `fixed`。`port` 从 `index-in: Int` 读取下标；`fixed` 使用 `arguments.index`（必填整数，支持负数），不提供 `index-in` 端口；两种模式采用相同的越界和类型校验。
+- `list_slice.value_type` 必填，允许 `List<String>`、`List<Int>` 或已声明的 `list-struct:<id>`；起点、终点和步长分别通过 `start_source`、`stop_source`、`step_source` 选择 `port`（默认）或 `fixed`，可混合使用。`port` 模式暴露对应的可选 `Int` 端口 `start-in`、`stop-in`、`step-in`，未连接时按 `None` 处理；`fixed` 模式隐藏对应端口，从 `start`、`stop`、`step` 读取整数，未填写或为 `null` 时按 `None` 处理。固定步长不得为 0。执行直接采用 Python `list[start:stop:step]` 语义，包括负下标、负步长、截断和空结果；步长为 0 或边界不是整数时报错。输出 `list-out` 保持所选列表类型，不修改输入。
+- `number_to_content` 无节点参数，控制端口为 `control-in` / `control-out`；固定输入为 `number-in: Int`，输出为 `content-out: String`。执行时要求输入已提供且为 JSON 整数（不接受 boolean、浮点数、字符串或 null），将整数的十进制表示输出为字符串并继续控制流，例如 `42` → `"42"`、`-1` → `"-1"`。
+- `list_length.value_type` 必填，允许 `List<String>`、`List<Int>` 或已声明的 `list-struct:<id>`；`list-in` 的连线类型必须与所选类型精确匹配。控制端口为 `control-in` / `control-out`。执行时要求输入已提供且为符合声明类型的列表，递归校验 Struct 元素；不修改输入，通过 `length-out: Int` 输出非负整数，空列表返回 `0`，随后沿控制流继续。
+- `list_append.item_type` 允许 `String`、`Int` 或已声明的 `struct:<id>`；`position` 只允许 `start` 或 `end`，输入和输出列表类型为对应的 `list-<item_type>`。
+- `while_pop.value_type` 必须是 `List<String>`、`List<Int>` 或本 Workflow 声明的 `list-struct:<id>`。每轮从 Context 列表原子弹出一项；`position` 为 `end`（默认，末尾）或 `start`（最前）。Context 为空时退出，详情见 10.4。
+- `foreach.item_type` 允许 `String`、`Int` 或已声明的 `struct:<id>`。逐项输出列表元素，列表耗尽后退出循环；空列表直接退出。
+- `construct_tool` 生成单个 Tool 定义，输出 `tool-out: String`，可接 `construct_list(item_type: String)` 组成 LLM 工具列表。`tool_name`、`description`、`schema` 和 `required` 各自支持 `fixed` / `port` 来源；动态字段分别使用 `name-in: String`、`description-in: String`、`schema-in: String`（JSON Schema 文本）、`required-in: List<String>`。Schema 必须是 Draft 2020-12 中的 object 参数 Schema，必填名须属于其 properties。省略 `required` 时保留 Schema 自带的 required，显式空数组用于清除必填项。编辑器可从本地 Workflow 函数生成名称和输入参数 Schema。\n- `llm.model` 在管理端保存及执行时必须为有效且已启用模型标识；通用静态契约校验器不保证验证模型存在。`llm.tools_source` 缺省为 `declared`，保持既有行为：`llm.tools` 是可选默认工具子集，未设置时使用 `metadata.tools` 中全部工具；`available-tools-in: List<String>` 输入仍接收 metadata 工具名称。设为 `definitions` 时改由必须连接的 `tools-in: List<String>` 接收完整 Tool JSON 文本列表，每项为 `{"type":"function","function":{"name":"...","description":"...","parameters":{"type":"object","properties":{},"required":[]}}}`；空列表表示本次不提供工具。Agent 校验 JSON、JSON Schema、required 参数名及名称唯一性，且不要求这些工具预先登记。`think` 控制推理参数及 reasoning 输出端口；`tool_calls` 控制工具输入和 `tool_calls` 输出端口。think 关闭时按 Provider 发送对应关闭参数。`tool_calls` 输出为 JSON 文本组成的 `List<String>`，每项保留模型的调用 ID、工具名和 arguments JSON 文本；生成调用不代表 Workflow 自动执行工具。
 - 新建工具使用统一的 `tool` 节点，来源由 `metadata.tools` 中同名声明的 `kind` 决定，取值为 `local` 或 `remote`。声明恰含 `name`、`kind`、`input_ports`、`output_ports`，名称去除首尾空白并忽略大小写后全局唯一（local/remote 也不能重名）。每侧最多 50 个端口，只允许五种内建数据类型，禁止 Struct 和保留控制端口名。
-- `tool.parameters` / `tool.outputs` 必须与声明的输入/输出端口数组完全一致；Tool 节点仅同步执行，`mode` 省略或固定为 `sync`，callback 只能省略或为 null。local 输入类型允许 `string` 和 `int`，Tool schema 的 number/integer 参数映射为 `int`；当 Local Tool 提供 `outputSchema` 时，其一级 properties 对应具名输出端口，运行结果须为包含所有声明字段的对象；未提供 `outputSchema` 时兼容单个 `output:string`，非字符串结果序列化为 JSON 文本。remote 等待结果并遵循下述同步超时行为。
+- `tool.parameters` / `tool.outputs` 必须与声明的输入/输出端口数组完全一致；Tool 节点仅同步执行，`mode` 省略或固定为 `sync`，callback 只能省略或为 null。local 输入类型允许 `String` 和 `Int`，Tool schema 的 number/integer 参数映射为 `Int`；当 Local Tool 提供 `outputSchema` 时，其一级 properties 对应具名输出端口，运行结果须为包含所有声明字段的对象；未提供 `outputSchema` 时兼容单个 `output:String`，非字符串结果序列化为 JSON 文本。remote 等待结果并遵循下述同步超时行为。
 - 工具执行时校验真实注册状态：Local 工具不存在时抛出异常，不返回成功结果；Remote 工具在提交同步或异步任务前查询 Tool Server 的实时目录，工具不存在或目录不可用时不提交任务。动态 `json_tool` 沿用同一入口，异常按其 `error-json` / `error-out` 契约处理。
-- `remote_async_tool` 是独立的异步 Tool 节点，只允许绑定 `metadata.tools` 中 kind 为 remote 的声明（旧格式仍可使用顶层 `remote_tools`），parameters 必须匹配声明，输出固定为 `task_id: string`。节点没有 mode 或 outputs 参数，支持异步超时和 Redis callback。
+- `remote_async_tool` 是独立的异步 Tool 节点，只允许绑定 `metadata.tools` 中 kind 为 remote 的声明（旧格式仍可使用顶层 `remote_tools`），parameters 必须匹配声明，输出固定为 `task_id: String`。节点没有 mode 或 outputs 参数，支持异步超时和 Redis callback。
 - 编辑器 metadata 页合并 Local/Remote 目录，下拉选择后自动更新来源单选框和端口快照；目录不可用时保留已保存的声明。画布提供同步 `tool` 和异步 `remote_async_tool` 两类节点。旧 `local_tool`、`remote_sync_tool` 载入后迁移为同步 Tool，上一版 `tool + mode: async` 迁移为 `remote_async_tool`，保留连线和回调，并把顶层 `remote_tools` 合并到 `metadata.tools`。后端仍接受旧节点格式；此版保持 schema_version 为 2.0，使用新格式的 editor、manager、agent 需一起更新。
-- 旧格式 `local_tool.parameters` 是无重复的参数名数组，可为空；每个参数名必须为非空字符串且不能为 `control-in`。该旧格式的工具参数和输出均为 `string`。
+- 旧格式 `local_tool.parameters` 是无重复的参数名数组，可为空；每个参数名必须为非空字符串且不能为 `control-in`。该旧格式的工具参数和输出均为 `String`。
 - Remote Tool 参数必须与 `remote_tools` 中同名声明的输入端口完全一致；sync 的 outputs 必须与输出声明完全一致。工具接口不能使用保留控制端口名。timeout_ms 若省略，同步默认 10000 ms、异步默认 600000 ms；同步最大值 10000 ms、异步最大值 3600000 ms，运行时还受部署配置限制。
 - async callback 若提供，必须恰含 `type`、`queue`、`event_type`、`on`；type 固定为 `redis`，queue 长度 1–256，event_type 长度 1–128，on 为不重复且非空的 `working`/`completed`/`failed` 数组。
-- sync 工具仅配置一个名为 `result` 的输出时，将完整工具返回值赋给该端口；其他输出配置要求工具返回包含所有输出名的对象。`map-string` 输出必须为字符串映射。
+- sync 工具仅配置一个名为 `result` 的输出时，将完整工具返回值赋给该端口；其他输出配置要求工具返回包含所有输出名的对象。`Map<String>` 输出必须为字符串映射。
 - `context_create`、`context_read`、`context_write` 的 value_type 可以为内建数据类型或本 Workflow Struct 类型。
 - Context ID 按原字符串逐字符区分，包括首尾空格，不得规范化。`context_create.context_id` 省略时自动生成，显式值必须非空白且在 Context 存储中不存在；空字符串不合法。context_id_source 缺省为 `port`，仅允许 `port`、`fixed`；port 模式读取 context-id，fixed 模式要求非空白 context_id 且不生成 ID 输入端口。详情见第 5 节。
 - 子进程调用在执行时按目标 Workflow 当前输入接口校验参数 JSON；恢复时按子进程保存的编译图校验输出 JSON。递归调用失败。Struct 类型不得出现在任何公开接口。
@@ -333,23 +333,23 @@ Agent 和管理端在基本端口、类型及连接基数校验后执行静态�
 
 Agent 校验后将持久化的 nodes/connections 编译为内部执行图。控制连接决定执行顺序，数据连接在输出时传播值；编译图及运行状态不属于持久化 JSON。执行从唯一 Input 开始，Input 根据调用方提供的值填充接口输出并进入 control-out；Output 收集已提供且非 None 的接口输入作为结果并结束当前图。必要控制后继缺失、必要输入缺失或运行值类型不符会使执行失败；子进程调用的目标加载、参数校验和递归检查错误可通过调用节点的错误分支处理。
 
-`spawn_and_wait_subprocess`（拉起并等待子进程）从 `workflow-file` 输入读取包含扩展名的精确工作区文件名（非空，最多 200 字符），从 `arguments-json` 输入读取 JSON 对象文本，创建独立进程和终端，并阻塞父进程直到子进程退出。参数对象的键对应目标 Workflow 的根输入接口；未知参数和非空值的类型不匹配会使调用失败，缺省或 null 参数按原接口语义视为未提供。无需在 metadata 或根字段中声明目标文件，也不保存调用方接口快照。子进程 Output 收集结果后，父进程按子进程编译图中的输出接口校验结果，并将整个对象序列化到 `result-json`，再沿 control-out 继续。JSON 文本端口的连线类型均为 `string`，可用 `deserialize_json` 拆解结果。进程调用链中重复的文件引用会触发递归检查。Struct 不能跨进程接口传递，须显式转换为 JSON。该节点必须在进程调度上下文中执行；缺少上下文立即报错。子进程失败或被终止时，退出事件唤醒父进程；若连接了 `error-out`，父进程将错误对象序列化到 `error-json` 并沿错误分支继续，否则父进程失败并传播错误。错误对象包含 `workflow_file`、`process_id`、`status`（`failed` / `terminated`）和字符串 `error`。成功时只沿 `control-out` 返回 `result-json`。两个分支的数据作用域独立，不得跨分支读取或汇合。参数不是有效 JSON 对象、参数键或类型不符合目标输入接口、目标 Workflow 文件不存在等调用准备错误也按同一错误分支处理，此时 `process_id` 为 `null`、`status` 为 `failed`，父进程直接沿 `error-out` 继续，不创建子进程或进入阻塞；未连接错误分支则父进程失败。错误文本包含具体原因，类型错误包含参数路径。调用节点的轨迹保留失败及错误内容，父进程处理后仍可正常完成。缺省或 null 参数仍视为未提供，不额外要求所有输入必填。子进程成功返回后的结果契约校验失败仍会直接使当前进程失败。
+`spawn_and_wait_subprocess`（拉起并等待子进程）从 `workflow-file` 输入读取包含扩展名的精确工作区文件名（非空，最多 200 字符），从 `arguments-json` 输入读取 JSON 对象文本，创建独立进程和终端，并阻塞父进程直到子进程退出。参数对象的键对应目标 Workflow 的根输入接口；未知参数和非空值的类型不匹配会使调用失败，缺省或 null 参数按原接口语义视为未提供。无需在 metadata 或根字段中声明目标文件，也不保存调用方接口快照。子进程 Output 收集结果后，父进程按子进程编译图中的输出接口校验结果，并将整个对象序列化到 `result-json`，再沿 control-out 继续。JSON 文本端口的连线类型均为 `String`，可用 `deserialize_json` 拆解结果。进程调用链中重复的文件引用会触发递归检查。Struct 不能跨进程接口传递，须显式转换为 JSON。该节点必须在进程调度上下文中执行；缺少上下文立即报错。子进程失败或被终止时，退出事件唤醒父进程；若连接了 `error-out`，父进程将错误对象序列化到 `error-json` 并沿错误分支继续，否则父进程失败并传播错误。错误对象包含 `workflow_file`、`process_id`、`status`（`failed` / `terminated`）和字符串 `error`。成功时只沿 `control-out` 返回 `result-json`。两个分支的数据作用域独立，不得跨分支读取或汇合。参数不是有效 JSON 对象、参数键或类型不符合目标输入接口、目标 Workflow 文件不存在等调用准备错误也按同一错误分支处理，此时 `process_id` 为 `null`、`status` 为 `failed`，父进程直接沿 `error-out` 继续，不创建子进程或进入阻塞；未连接错误分支则父进程失败。错误文本包含具体原因，类型错误包含参数路径。调用节点的轨迹保留失败及错误内容，父进程处理后仍可正常完成。缺省或 null 参数仍视为未提供，不额外要求所有输入必填。子进程成功返回后的结果契约校验失败仍会直接使当前进程失败。
 
 
 ### 10.4 While Pop
 
-`while_pop` 使用 Foreach 的 `control-in`、`loop-in`、`loop-out`、`control-out` 控制端口。数据输入为 Context ID（`context-id`，类型 `string`）；必须配置该 Context 的列表类型 `arguments.value_type`。`context_id_source` 缺省为 `port`，此时必须连接 `context-id`；也可设置为 `fixed`，提供非空白 `context_id` 并省去 ID 输入端口。Context 必须属于当前 invocation 或其祖先调用，且存储类型与声明类型完全匹配。
+`while_pop` 使用 Foreach 的 `control-in`、`loop-in`、`loop-out`、`control-out` 控制端口。数据输入为 Context ID（`context-id`，类型 `String`）；必须配置该 Context 的列表类型 `arguments.value_type`。`context_id_source` 缺省为 `port`，此时必须连接 `context-id`；也可设置为 `fixed`，提供非空白 `context_id` 并省去 ID 输入端口。Context 必须属于当前 invocation 或其祖先调用，且存储类型与声明类型完全匹配。
 
 每次触发（包括循环体返回 `loop-in`）都读取 Context 的最新列表，从 `position` 指定的一端弹出一项，原子保存剩余列表，再通过 `item-out` 传出该项并走 `loop-out`。`position` 缺省为 `end`，可设置为 `start`。列表为空时直接走 `control-out`，不执行循环体；空字符串等合法元素仍会执行一轮。弹出操作刷新 Context TTL，并在并发修改冲突时重新读取、重试。Context 不存在、类型不符或存储值无效时执行失败。
 
-例如以下配置从列表末尾依次弹出 `string`：
+例如以下配置从列表末尾依次弹出 `String`：
 
 ```json
 {
   "id": "consume_queue",
   "type": "while_pop",
   "arguments": {
-    "value_type": "list-string",
+    "value_type": "List<String>",
     "position": "end",
     "context_id_source": "port"
   }
@@ -393,7 +393,7 @@ Redis 公共通信使用 `REDIS_DB`（默认 0），内核状态使用 `REDIS_KE
 {"id":"call-child","type":"spawn_and_wait_subprocess","arguments":{}}
 ```
 
-连接 `workflow-file`、`arguments-json` 两个 `string` 输入，接收 `result-json` `string` 输出。文件名可以来自上游计算，例如 `child.flow`；无参数时显式传入 `{}`。参数对象按目标 input_ports 的端口名称组织，例如 `{"query":"问题","limit":5}`。返回值为目标 output_ports 对应的 JSON 对象。
+连接 `workflow-file`、`arguments-json` 两个 `String` 输入，接收 `result-json` `String` 输出。文件名可以来自上游计算，例如 `child.flow`；无参数时显式传入 `{}`。参数对象按目标 input_ports 的端口名称组织，例如 `{"query":"问题","limit":5}`。返回值为目标 output_ports 对应的 JSON 对象。
 
 旧调用节点中的 `workflow_file` / `workflow_name` 参数及 `input_ports` / `output_ports` 接口快照已不再支持，需显式重连为上述 JSON 输入输出；编辑器拒绝将旧固定接口调用直接载入，避免静默丢失数据连线。迁移脚本只清理旧声明和名称字段，不负责将逐端口调用改写为 JSON 图。旧的 `workflow` 节点类型仍可规范化为当前类型。schema_version 继续使用字符串 `"2.0"`，运行时和编辑器应一起更新。
 
@@ -410,8 +410,8 @@ Redis 公共通信使用 `REDIS_DB`（默认 0），内核状态使用 `REDIS_KE
       {
         "id": "normalize",
         "name": "规范化",
-        "input_ports": [{"name": "text", "type": "string"}],
-        "output_ports": [{"name": "text", "type": "string"}]
+        "input_ports": [{"name": "text", "type": "String"}],
+        "output_ports": [{"name": "text", "type": "String"}]
       }
     ]
   }

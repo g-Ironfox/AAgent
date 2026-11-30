@@ -124,6 +124,13 @@ button.library-item:hover { border-color:var(--green); border-left-color:var(--g
 .metadata-port-list { min-height:72px; }
 .metadata-port-row { padding:9px 12px; display:grid; grid-template-columns:minmax(0,1fr) 126px 30px; gap:7px; border-bottom:1px solid #e7ebe7; }
 .metadata-port-row input,.metadata-port-row select { min-width:0; height:32px; padding:0 7px; border:1px solid var(--line); background:#fff; font-size:10px; }
+.metadata-port-type { min-width:0; display:grid; grid-template-columns:6px minmax(0,1fr); align-items:center; gap:6px; }
+.metadata-port-type select { width:100%; }
+.metadata-port-swatch { width:6px; height:20px; }
+.metadata-port-swatch[data-port-type="String"] { background:var(--blue); }
+.metadata-port-swatch[data-port-type="Int"],.metadata-port-swatch[data-port-type="List<Int>"] { background:#147d78; }
+.metadata-port-swatch[data-port-type="Map<String>"] { background:#46713f; }
+.metadata-port-swatch[data-port-type="List<String>"] { background:var(--workflow-list-content); }
 .metadata-port-row button { padding:0; color:var(--red); border:1px solid #dfb8b4; background:#fff; font-size:17px; }
 .metadata-empty { margin:0; padding:26px 14px; color:var(--muted); text-align:center; font-size:10px; }
 .metadata-resource-section { border-top:1px solid var(--line); }

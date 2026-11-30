@@ -23,9 +23,9 @@ function localStructs() { return state.metadata?.structs || []; }
 
 function addTypeOptions(select, { includeBuiltin = false, includeStructLists = false, includeInt = false } = {}) {
   const existing = new Set([...select.options].map((option) => option.value));
-  if (includeInt && !existing.has('int')) select.add(new Option('int', 'int'));
+  if (includeInt && !existing.has('Int')) select.add(new Option('Int', 'Int'));
   if (includeBuiltin) {
-    for (const type of ['string', 'int', 'map-string', 'list-string', 'list-int']) {
+    for (const type of ['String', 'Int', 'Map<String>', 'List<String>', 'List<Int>']) {
       if (!existing.has(type)) select.add(new Option(type, type));
     }
   }
@@ -377,7 +377,7 @@ function bindContext(node, context) {
   if (node.type.startsWith('context_') || ['while_pop', 'list_length', 'list_get', 'list_slice'].includes(node.type)) addTypeOptions(typeField, { includeStructLists: true });
   if (['while_pop', 'list_length', 'list_get', 'list_slice'].includes(node.type)) {
     for (const option of [...typeField.options]) {
-      if (!option.value.startsWith('list-')) option.remove();
+      if (!option.value.startsWith('List<') && !option.value.startsWith('list-struct:')) option.remove();
     }
   }
   typeField.value = node.value_type;
@@ -417,7 +417,7 @@ function bindDeserializeJson(node, context) {
   node.outputs.forEach((output, index) => {
     const row = document.createElement('div');
     row.className = 'json-output-row';
-    row.innerHTML = '<span class="route-index"></span><input data-output-key maxlength="80" aria-label="JSON 键"><select data-output-type aria-label="输出类型"><option value="string">string</option><option value="int">int</option><option value="list-string">list-string</option><option value="list-int">list-int</option></select><button type="button" class="branch-delete" title="删除输出">×</button>';
+    row.innerHTML = '<span class="route-index"></span><input data-output-key maxlength="80" aria-label="JSON 键"><select data-output-type aria-label="输出类型"><option value="String">String</option><option value="Int">Int</option><option value="List&lt;String&gt;">List&lt;String&gt;</option><option value="List&lt;Int&gt;">List&lt;Int&gt;</option></select><button type="button" class="branch-delete" title="删除输出">×</button>';
     row.querySelector('.route-index').textContent = String(index + 1).padStart(2, '0');
     const keyField = row.querySelector('[data-output-key]');
     const typeField = row.querySelector('[data-output-type]');
@@ -446,7 +446,7 @@ function bindDeserializeJson(node, context) {
   context.elements.inspectorContent.querySelector('[data-add-json-output]').addEventListener('click', () => {
     let suffix = node.outputs.length + 1;
     while (node.outputs.some((output) => output.key === `value${suffix}`)) suffix += 1;
-    node.outputs.push({ key: `value${suffix}`, type: 'string' });
+    node.outputs.push({ key: `value${suffix}`, type: 'String' });
     commitStructureChange(node, context);
   });
 }

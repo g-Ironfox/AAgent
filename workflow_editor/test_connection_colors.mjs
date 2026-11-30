@@ -7,21 +7,67 @@ import { state } from './static/workflow/domain/serialization.js';
 
 test('interface contract swatches use the current built-in type color classes', () => {
   const styles = readFileSync(new URL('./static/css/workflow/inspector.css', import.meta.url), 'utf8');
+  const metadataStyles = readFileSync(new URL('./static/css/workflow/layout.css', import.meta.url), 'utf8');
+  const rules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, declarations]) => ({
+    selectors: selectors.split(',').map((selector) => selector.trim()),
+    declarations,
+  }));
+  const metadataRules = [...metadataStyles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, declarations]) => ({
+    selectors: selectors.split(',').map((selector) => selector.trim()),
+    declarations,
+  }));
+  for (const [type, color] of [
+    ['control', 'var(--green)'],
+    ['String', 'var(--blue)'],
+    ['Int', '#147d78'],
+    ['Map<String>', '#46713f'],
+    ['List<String>', 'var(--workflow-list-content)'],
+    ['List<Int>', '#147d78'],
+  ]) {
+    const rule = rules.find((item) => item.selectors.includes(`.port-swatch[data-port-type="${type}"]`));
+    assert.ok(rule, `${type} swatch rule exists`);
+    assert.ok(rule.declarations.includes(`background:${color};`), `${type} swatch uses its type color`);
+    const metadataRule = metadataRules.find((item) => item.selectors.includes(`.metadata-port-swatch[data-port-type="${type}"]`));
+    if (type !== 'control') {
+      assert.ok(metadataRule, `${type} metadata swatch rule exists`);
+      assert.ok(metadataRule.declarations.includes(`background:${color};`), `${type} metadata swatch uses its type color`);
+    }
+  }
+});
+
+test('canvas legend uses collection type notation and includes List<Int>', () => {
+  const html = readFileSync(new URL('./static/workflow_edit.html', import.meta.url), 'utf8');
+  const legend = html.match(/<div id="canvasLegend"[\s\S]*?<\/div>/)?.[0];
+  assert.ok(legend, 'canvas type legend exists');
+  assert.match(legend, /Map&lt;String&gt;/);
+  assert.match(legend, /List&lt;String&gt;/);
+  assert.match(legend, /List&lt;Int&gt;/);
+  assert.match(legend, /<i class="list-int-dot"><\/i>List&lt;Int&gt;/);
+  assert.doesNotMatch(legend, /MAP-STRING|LIST-STRING|LIST-INT/);
+  const styles = readFileSync(new URL('./static/css/workflow/canvas.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.list-int-dot\s*\{\s*background:#147d78;\s*\}/);
+});
+
+test('built-in connection lines and port dots use matching type colors', () => {
+  const styles = readFileSync(new URL('./static/css/workflow/canvas.css', import.meta.url), 'utf8');
   const rules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, declarations]) => ({
     selectors: selectors.split(',').map((selector) => selector.trim()),
     declarations,
   }));
   for (const [type, color] of [
     ['control', 'var(--green)'],
-    ['string', 'var(--blue)'],
-    ['int', '#147d78'],
-    ['map-string', '#46713f'],
-    ['list-string', 'var(--workflow-list-content)'],
-    ['list-int', '#147d78'],
+    ['String', 'var(--blue)'],
+    ['Int', '#147d78'],
+    ['Map<String>', '#46713f'],
+    ['List<String>', 'var(--workflow-list-content)'],
+    ['List<Int>', '#147d78'],
   ]) {
-    const rule = rules.find((item) => item.selectors.includes(`.port-swatch.${type}`));
-    assert.ok(rule, `${type} swatch rule exists`);
-    assert.ok(rule.declarations.includes(`background:${color};`), `${type} swatch uses its type color`);
+    const lineRule = rules.find((item) => item.selectors.includes(`.connection-path[data-connection-type="${type}"]`));
+    assert.ok(lineRule, `${type} connection rule exists`);
+    assert.ok(lineRule.declarations.includes(`stroke:${color};`), `${type} connection uses its type color`);
+    const portRule = rules.find((item) => item.selectors.includes(`.node-port[data-port-type="${type}"]`));
+    assert.ok(portRule, `${type} port rule exists`);
+    assert.ok(portRule.declarations.includes(`background:${color};`), `${type} port uses its connection color`);
   }
 });
 

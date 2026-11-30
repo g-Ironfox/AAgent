@@ -16,7 +16,7 @@ from workflow_validator import WorkflowValidationError, validate_workflow
 
 def queue_document(reads=1):
     doc = support.document("Queue")
-    doc["output_ports"] = [{"name": f"batch{i}", "type": "list-string"} for i in range(reads)]
+    doc["output_ports"] = [{"name": f"batch{i}", "type": "List<String>"} for i in range(reads)]
     doc["nodes"][-1]["workflowPorts"] = [
         {"id": "workflow:" + port["name"], **port} for port in doc["output_ports"]]
     doc["nodes"][1:1] = [{"id": f"read{i}", "type": "read_terminal_queue"} for i in range(reads)]
@@ -24,7 +24,7 @@ def queue_document(reads=1):
     previous = "in"
     for i in range(reads):
         doc["connections"] += [support.edge(previous, f"read{i}"),
-            support.edge(f"read{i}", "out", "list-out", f"workflow:batch{i}", "list-string")]
+            support.edge(f"read{i}", "out", "list-out", f"workflow:batch{i}", "List<String>")]
         previous = f"read{i}"
     doc["connections"].append(support.edge(previous, "out"))
     return doc
@@ -267,8 +267,8 @@ class TerminalQueueMigrationTest(unittest.TestCase):
         from migrate_terminal_queue_workflows import migrate_document
         doc = queue_document()
         doc["nodes"][1]["type"] = "read_terminal_input"
-        doc["nodes"].append({"id": "cursor", "type": "list_length", "arguments": {"value_type": "list-string"}})
-        doc["connections"].append(support.edge("read0", "cursor", "list-out", "list-in", "list-string"))
+        doc["nodes"].append({"id": "cursor", "type": "list_length", "arguments": {"value_type": "List<String>"}})
+        doc["connections"].append(support.edge("read0", "cursor", "list-out", "list-in", "List<String>"))
         with self.assertRaisesRegex(ValueError, "history cursors"):
             migrate_document(doc)
 

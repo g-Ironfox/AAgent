@@ -9,14 +9,14 @@ import { loadSnapshot, state, workflowSnapshot } from './static/workflow/domain/
 import { bindStructureInspector } from './static/workflow/inspector/structure.js';
 import { remapStructReferences } from './static/workflow/domain/struct-editing.js';
 
-const task = { id: 'task', name: 'Task', color: '#123456', list_color: '#654321', fields: [{ name: 'name', type: 'content', required: true }] };
+const task = { id: 'task', name: 'Task', color: '#123456', list_color: '#654321', fields: [{ name: 'name', type: 'String', required: true }] };
 const control = (fromId, toId) => ({ id: `${fromId}-${toId}`, fromId, fromPortId: 'control-out', toId, toPortId: 'control-in', type: 'control' });
 const data = (fromId, fromPortId, toId, toPortId, type) => ({ id: `${fromId}-${toId}-${toPortId}`, fromId, fromPortId, toId, toPortId, type });
-function fixture(valueType = 'list-content') {
+function fixture(valueType = 'List<String>') {
   const struct = valueType === 'list-struct:task';
-  const itemType = valueType.slice(5);
-  const inputs = [{ name: 'items', type: struct ? 'content' : valueType }, { name: 'index', type: 'number' }];
-  const outputType = struct ? 'content' : itemType;
+  const itemType = struct ? valueType.slice(5) : valueType.slice(5, -1);
+  const inputs = [{ name: 'items', type: struct ? 'String' : valueType }, { name: 'index', type: 'Int' }];
+  const outputType = struct ? 'String' : itemType;
   const source = struct ? 'decode' : 'input';
   return {
     schema_version: '2.0', name: 'list_get', metadata: { structs: [task], tools: [] },
@@ -29,10 +29,10 @@ function fixture(valueType = 'list-content') {
       { id: 'output', type: 'output', workflowPorts: [{ id: 'workflow:result', name: 'result', type: outputType }] },
     ],
     connections: [
-      ...(struct ? [control('input', 'decode'), data('input', 'workflow:items', 'decode', 'content-in', 'content')] : []),
+      ...(struct ? [control('input', 'decode'), data('input', 'workflow:items', 'decode', 'content-in', 'String')] : []),
       control(source, 'get'),
       data(source, struct ? 'value-out' : 'workflow:items', 'get', 'list-in', valueType),
-      data('input', 'workflow:index', 'get', 'index-in', 'number'),
+      data('input', 'workflow:index', 'get', 'index-in', 'Int'),
       ...(struct ? [control('get', 'encode'), data('get', 'item-out', 'encode', 'value-in', itemType)] : []),
       control(struct ? 'encode' : 'get', 'output'),
       data(struct ? 'encode' : 'get', struct ? 'content-out' : 'item-out', 'output', 'workflow:result', outputType),
@@ -42,17 +42,17 @@ function fixture(valueType = 'list-content') {
 
 test('list_get declares a numeric index input and an output matching the selected list', () => {
   const node = createNode('list_get', []);
-  assert.equal(node.value_type, 'list-content');
+  assert.equal(node.value_type, 'List<String>');
   assert.deepEqual(portsForNode(node).map(({ id, type }) => ({ id, type })), [
-    { id: 'control-in', type: 'control' }, { id: 'list-in', type: 'list-content' },
-    { id: 'index-in', type: 'number' }, { id: 'control-out', type: 'control' }, { id: 'item-out', type: 'content' },
+    { id: 'control-in', type: 'control' }, { id: 'list-in', type: 'List<String>' },
+    { id: 'index-in', type: 'Int' }, { id: 'control-out', type: 'control' }, { id: 'item-out', type: 'String' },
   ]);
   setNodeStructs([node], [task]);
-  for (const valueType of ['list-content', 'list-message', 'list-struct:task']) {
+  for (const valueType of ['List<String>', 'List<Int>', 'list-struct:task']) {
     node.value_type = valueType;
     const ports = portsForNode(node);
-    assert.equal(ports.find((port) => port.id === 'item-out').type, valueType.slice(5));
-    assert.equal(ports.find((port) => port.id === 'index-in').type, 'number');
+    assert.equal(ports.find((port) => port.id === 'item-out').type, valueType === 'list-struct:task' ? 'struct:task' : valueType.slice(5, -1));
+    assert.equal(ports.find((port) => port.id === 'index-in').type, 'Int');
   }
   assert.equal(portsForNode(node).find((port) => port.id === 'list-in').color, task.list_color);
   assert.equal(portsForNode(node).find((port) => port.id === 'item-out').color, task.color);
@@ -60,7 +60,7 @@ test('list_get declares a numeric index input and an output matching the selecte
 
 test('all typed lookup snapshots survive reload and the runtime validates and executes them', () => {
   const valid = [];
-  for (const valueType of ['list-content', 'list-message', 'list-struct:task']) {
+  for (const valueType of ['List<String>', 'List<Int>', 'list-struct:task']) {
     assert.equal(loadSnapshot(fixture(valueType)), true);
     assert.equal(state.connections.every((edge) => isValidConnection(edge, state.nodes)), true);
     const saved = workflowSnapshot();
@@ -69,7 +69,7 @@ test('all typed lookup snapshots survive reload and the runtime validates and ex
     assert.deepEqual(workflowSnapshot(), saved);
     valid.push(saved);
   }
-  for (const valueType of ['list-content', 'list-message', 'list-struct:task']) {
+  for (const valueType of ['List<String>', 'List<Int>', 'list-struct:task']) {
     for (const index of [0, 1, -1, -2]) {
       const workflow = fixture(valueType);
       workflow.nodes.find((node) => node.id === 'get').arguments = { value_type: valueType, index_source: 'fixed', index };
@@ -91,7 +91,7 @@ test('all typed lookup snapshots survive reload and the runtime validates and ex
     assert.equal(loadSnapshot(workflow), false, String(valueType));
     invalid.push(workflow);
   }
-  for (const args of [undefined, {}, { value_type: 'list-content', index_source: 'fixed' }]) {
+  for (const args of [undefined, {}, { value_type: 'List<String>', index_source: 'fixed' }]) {
     const workflow = fixture();
     workflow.nodes[1].arguments = args;
     assert.equal(loadSnapshot(workflow), false);
@@ -112,7 +112,7 @@ test('all typed lookup snapshots survive reload and the runtime validates and ex
   const staleIndexPort = fixture();
   Object.assign(staleIndexPort.nodes.find((node) => node.id === 'get').arguments, { index_source: 'fixed', index: 0 });
   invalid.push(staleIndexPort);
-  for (const [port, type] of [['list-in', 'list-message'], ['index-in', 'content'], ['workflow:result', 'number']]) {
+  for (const [port, type] of [['list-in', 'List<Int>'], ['index-in', 'String'], ['workflow:result', 'Int']]) {
     const workflow = fixture();
     const edge = workflow.connections.find((edge) => edge.toPortId === port);
     edge.type = type;
@@ -131,8 +131,8 @@ for workflow in cases["valid"]:
     from test_support import run_scheduled_workflow
     arguments = next(node for node in workflow["nodes"] if node["type"] == "list_get")["arguments"]
     value_type = arguments["value_type"]
-    values = ["first", "last"] if value_type == "list-content" else [{"role":"user","content":"first"}, {"role":"assistant","content":"last"}] if value_type == "list-message" else [{"name":"first"}, {"name":"last"}]
-    for index in (0, 1, 1.0, -1, -2, -1.0):
+    values = ["first", "last"] if value_type == "List<String>" else [1, 2] if value_type == "List<Int>" else [{"name":"first"}, {"name":"last"}]
+    for index in (0, 1, -1, -2):
         graph = parse_workflow(workflow)
         payload = json.dumps(values) if value_type.startswith("list-struct:") else values
         propagate_workflow_output(graph, graph[0], "workflow:items", payload)
@@ -161,16 +161,16 @@ test('changing list type removes incompatible list and item edges but retains th
   const previousOption = globalThis.Option;
   globalThis.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
   try {
-    for (const type of ['list-content', 'list-message']) field.add(new Option(type, type));
+    for (const type of ['List<String>', 'List<Int>']) field.add(new Option(type, type));
     let changes = 0;
     const indexFields = { '[data-field="index_source"]': { value: '', addEventListener() {} }, '[data-field="index"]': { value: '', addEventListener() {} }, '[data-index-field]': { hidden: true } };
     const context = { elements: { inspectorContent: { querySelector: (selector) => selector === '[data-field="value_type"]' ? field : indexFields[selector] } }, markChanged() { changes += 1; }, editor: { renderNodes() {} }, renderInspector() {} };
     bindStructureInspector(node, context);
-    assert.deepEqual(field.options.map((option) => option.value), ['list-content', 'list-message', 'list-struct:task']);
-    assert.equal(field.value, 'list-content');
-    field.value = 'list-message';
+    assert.deepEqual(field.options.map((option) => option.value), ['List<String>', 'List<Int>', 'list-struct:task']);
+    assert.equal(field.value, 'List<String>');
+    field.value = 'List<Int>';
     field.handlers.change();
-    assert.equal(node.value_type, 'list-message');
+    assert.equal(node.value_type, 'List<Int>');
     assert.equal(state.connections.some((edge) => edge.toPortId === 'list-in'), false);
     assert.equal(state.connections.some((edge) => edge.fromPortId === 'item-out'), false);
     assert.equal(state.connections.some((edge) => edge.toPortId === 'index-in'), true);
@@ -196,8 +196,8 @@ test('the library and inspector expose typed lookup without silently fixing the 
   assert.match(html, /data-add-node="list_get"/);
   const template = html.match(/<template id="list_getInspectorTemplate">([\s\S]*?)<\/template>/)[1];
   assert.match(template, /data-field="value_type"/);
-  assert.match(template, /value="list-content"/);
-  assert.match(template, /value="list-message"/);
+  assert.match(template, /value="List&lt;String&gt;"/);
+  assert.match(template, /value="List&lt;Int&gt;"/);
   assert.match(template, /data-field="index_source"/);
   assert.match(template, /value="fixed"/);
   assert.match(template, /value="port"/);
@@ -271,7 +271,7 @@ test('index source switching updates ports, removes only the old index edge, and
     source.handlers.change();
     assert.equal(node.index_source, 'port');
     assert.equal(container.hidden, true);
-    assert.equal(portsForNode(node).find((port) => port.id === 'index-in').type, 'number');
+    assert.equal(portsForNode(node).find((port) => port.id === 'index-in').type, 'Int');
     assert.deepEqual(state.connections, edges);
     const edge = fixture().connections.find((edge) => edge.toPortId === 'index-in');
     assert.equal(isValidConnection(edge, state.nodes), true);

@@ -12,11 +12,11 @@ def workflow_fixture():
     return {
         "schema_version": "2.0",
         "name": "map_inputs",
-        "input_ports": [{"name": "value", "type": "string"}],
-        "output_ports": [{"name": "result", "type": "map-string"}],
+        "input_ports": [{"name": "value", "type": "String"}],
+        "output_ports": [{"name": "result", "type": "Map<String>"}],
         "nodes": [
             {"id": "input", "type": "input", "workflowPorts": [
-                {"id": "workflow:value", "name": "value", "type": "string"}
+                {"id": "workflow:value", "name": "value", "type": "String"}
             ]},
             {"id": "map", "type": "construct_map_content", "dataInputPorts": ["map-value-in-0"],
              "arguments": {"mappings": [
@@ -24,15 +24,15 @@ def workflow_fixture():
                  {"key": "dynamic", "value_source": "port", "port_id": "map-value-in-0"},
              ]}},
             {"id": "output", "type": "output", "workflowPorts": [
-                {"id": "workflow:result", "name": "result", "type": "map-string"}
+                {"id": "workflow:result", "name": "result", "type": "Map<String>"}
             ]},
         ],
         "metadata": {"structs": []},
         "connections": [
             {"fromId": "input", "fromPortId": "control-out", "toId": "map", "toPortId": "control-in", "type": "control"},
             {"fromId": "map", "fromPortId": "control-out", "toId": "output", "toPortId": "control-in", "type": "control"},
-            {"fromId": "input", "fromPortId": "workflow:value", "toId": "map", "toPortId": "map-value-in-0", "type": "string"},
-            {"fromId": "map", "fromPortId": "map-out", "toId": "output", "toPortId": "workflow:result", "type": "map-string"},
+            {"fromId": "input", "fromPortId": "workflow:value", "toId": "map", "toPortId": "map-value-in-0", "type": "String"},
+            {"fromId": "map", "fromPortId": "map-out", "toId": "output", "toPortId": "workflow:result", "type": "Map<String>"},
         ],
     }
 

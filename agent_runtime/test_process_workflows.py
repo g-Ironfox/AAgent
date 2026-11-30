@@ -21,7 +21,7 @@ from terminal import TerminalRequest, create_terminal_router
 from processes import CreateProcessRequest, create_processes_router
 
 
-PORTS = [{"name": "text", "type": "string"}]
+PORTS = [{"name": "text", "type": "String"}]
 
 
 def edge(source, target, out="control-out", into="control-in", kind="control"):
@@ -36,7 +36,7 @@ def document(name, child=None, wait=False, output_terminal=False):
     if child:
         nodes.append({"id": "call", "type": "spawn_and_wait_subprocess", "arguments": {"workflow_file": child},
                       "input_ports": PORTS, "output_ports": PORTS})
-        connections += [edge(previous, "call"), edge("in", "call", "workflow:text", "workflow:text", "string")]
+        connections += [edge(previous, "call"), edge("in", "call", "workflow:text", "workflow:text", "String")]
         previous = data_source = "call"
     if wait:
         nodes.append({"id": "wait", "type": "read_terminal_queue"})
@@ -44,10 +44,10 @@ def document(name, child=None, wait=False, output_terminal=False):
         previous = "wait"
     if output_terminal:
         nodes.append({"id": "term", "type": "output_to_terminal"})
-        connections += [edge(previous, "term"), edge(data_source, "term", "workflow:text", "content-in", "string")]
+        connections += [edge(previous, "term"), edge(data_source, "term", "workflow:text", "content-in", "String")]
         previous = "term"
     nodes.append({"id": "out", "type": "output", "workflowPorts": [{"id": "workflow:text", **PORTS[0]}]})
-    connections += [edge(previous, "out"), edge(data_source, "out", "workflow:text", "workflow:text", "string")]
+    connections += [edge(previous, "out"), edge(data_source, "out", "workflow:text", "workflow:text", "String")]
     return json_subprocess_fixture({"schema_version": "2.0", "input_ports": PORTS, "output_ports": PORTS,
             "nodes": nodes, "connections": connections, "metadata": {"structs": []},
             "subprocess_workflow_files": [{"name": child, "input_ports": PORTS, "output_ports": PORTS}] if child else []})
@@ -176,10 +176,10 @@ class ProcessWorkflowTest(unittest.TestCase):
         store = MagicMock()
         store.get_checkpoint.return_value = {
             "seq": 1, "name": "base",
-            "files": [{"file_id": "root-file", "name": "Root.flow", "string": content}],
+            "files": [{"file_id": "root-file", "name": "Root.flow", "content": content}],
         }
         store.get_checkpoint_file.return_value = {
-            "file_id": "root-file", "name": "Root.flow", "string": content,
+            "file_id": "root-file", "name": "Root.flow", "content": content,
         }
         store.create_workspace.return_value = {"workspace_id": "workspace-1"}
         router = create_processes_router(self.public_redis, store)
@@ -673,8 +673,8 @@ class ProcessWorkflowTest(unittest.TestCase):
         previous_count = len(self.workflows())
         if change == "modify":
             replacement = document("Child")
-            replacement["output_ports"][0]["type"] = "int"
-            replacement["nodes"][-1]["workflowPorts"][0]["type"] = "int"
+            replacement["output_ports"][0]["type"] = "Int"
+            replacement["nodes"][-1]["workflowPorts"][0]["type"] = "Int"
             self.documents["Child.flow"] = replacement
         else:
             del self.documents["Child.flow"]
@@ -737,8 +737,8 @@ class ProcessWorkflowTest(unittest.TestCase):
         ]
         doc["connections"] += [
             edge("call", "print-error", "error-out"), edge("print-error", "error-output"),
-            edge("call", "print-error", "error-json", "content-in", "string"),
-            edge("call", "error-output", "error-json", "workflow:text", "string"),
+            edge("call", "print-error", "error-json", "content-in", "String"),
+            edge("call", "error-output", "error-json", "workflow:text", "String"),
         ]
         return doc
 
@@ -881,7 +881,7 @@ class ProcessWorkflowTest(unittest.TestCase):
     def test_pre_spawn_interface_mismatch_returns_error_to_parent_handler(self):
         self.documents = {"Child.flow": document("Child")}
         for arguments, expected in (('{"other": 1}', "unknown subprocess input arguments: other"),
-                                    ('{"text": 123}', "$.text: expected content")):
+                                    ('{"text": 123}', "$.text: expected string")):
             with self.subTest(arguments=arguments):
                 self.assert_handled_pre_spawn_error(self.parent_with_call_arguments(arguments), expected)
 
@@ -897,7 +897,7 @@ class ProcessWorkflowTest(unittest.TestCase):
         from workflow_parser import WorkflowParseError
 
         self.documents = {"Child.flow": document("Child")}
-        for arguments, expected in (("not json", "Expecting value"), ('{"text": 123}', "expected content")):
+        for arguments, expected in (("not json", "Expecting value"), ('{"text": 123}', "expected string")):
             with self.subTest(arguments=arguments):
                 previous_count = len(self.workflows())
                 root = self.start(self.parent_with_call_arguments(arguments, handle_error=False))

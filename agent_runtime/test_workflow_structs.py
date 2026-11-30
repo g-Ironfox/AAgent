@@ -9,9 +9,9 @@ from workflow_validator import WorkflowValidationError, _validate_workflow_schem
 def definitions():
     return validate_struct_definitions([
         {"id": "profile", "name": "Profile", "color": "#3A7D68", "fields": [
-            {"name": "name", "type": "string", "required": True},
-            {"name": "tags", "type": "list-string", "required": False},
-            {"name": "scores", "type": "list-int", "required": False},
+            {"name": "name", "type": "String", "required": True},
+            {"name": "tags", "type": "List<String>", "required": False},
+            {"name": "scores", "type": "List<Int>", "required": False},
         ]},
         {"id": "task", "name": "Task", "color": "#D97706", "fields": [
             {"name": "owner", "type": "struct:profile", "required": True},
@@ -87,17 +87,17 @@ class WorkflowStructTest(unittest.TestCase):
                 "id": "profile",
                 "name": "Profile",
                 "color": "#3A7D68",
-                "fields": [{"name": "display_name", "type": "string", "required": True}],
+                "fields": [{"name": "display_name", "type": "String", "required": True}],
             }]},
-            "input_ports": [{"name": "display_name", "type": "string"}],
-            "output_ports": [{"name": "result", "type": "string"}],
+            "input_ports": [{"name": "display_name", "type": "String"}],
+            "output_ports": [{"name": "result", "type": "String"}],
             "nodes": [
-                {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:display_name", "name": "display_name", "type": "string"}]},
+                {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:display_name", "name": "display_name", "type": "String"}]},
                 {"id": "construct", "type": "construct_struct", "arguments": {"struct_id": "profile"}, "dataInputPorts": ["display_name"]},
                 {"id": "serialize", "type": "struct_to_json", "arguments": {"value_type": "struct:profile"}, "dataInputPorts": ["value-in"]},
                 {"id": "parse", "type": "json_to_struct", "arguments": {"value_type": "struct:profile"}, "dataInputPorts": ["content-in"]},
                 {"id": "get_name", "type": "struct_get", "arguments": {"struct_id": "profile", "field": "display_name", "missing": "error", "has_fallback": False}, "dataInputPorts": ["struct-in"]},
-                {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:result", "name": "result", "type": "string"}]},
+                {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:result", "name": "result", "type": "String"}]},
             ],
             "connections": [
                 {"fromId": "input", "fromPortId": "control-out", "toId": "construct", "toPortId": "control-in", "type": "control"},
@@ -105,11 +105,11 @@ class WorkflowStructTest(unittest.TestCase):
                 {"fromId": "serialize", "fromPortId": "control-out", "toId": "parse", "toPortId": "control-in", "type": "control"},
                 {"fromId": "parse", "fromPortId": "control-out", "toId": "get_name", "toPortId": "control-in", "type": "control"},
                 {"fromId": "get_name", "fromPortId": "control-out", "toId": "output", "toPortId": "control-in", "type": "control"},
-                {"fromId": "input", "fromPortId": "workflow:display_name", "toId": "construct", "toPortId": "display_name", "type": "string"},
+                {"fromId": "input", "fromPortId": "workflow:display_name", "toId": "construct", "toPortId": "display_name", "type": "String"},
                 {"fromId": "construct", "fromPortId": "struct-out", "toId": "serialize", "toPortId": "value-in", "type": "struct:profile"},
-                {"fromId": "serialize", "fromPortId": "content-out", "toId": "parse", "toPortId": "content-in", "type": "string"},
+                {"fromId": "serialize", "fromPortId": "content-out", "toId": "parse", "toPortId": "content-in", "type": "String"},
                 {"fromId": "parse", "fromPortId": "value-out", "toId": "get_name", "toPortId": "struct-in", "type": "struct:profile"},
-                {"fromId": "get_name", "fromPortId": "value-out", "toId": "output", "toPortId": "workflow:result", "type": "string"},
+                {"fromId": "get_name", "fromPortId": "value-out", "toId": "output", "toPortId": "workflow:result", "type": "String"},
             ],
         }
         from workflow_nodes import propagate_workflow_output

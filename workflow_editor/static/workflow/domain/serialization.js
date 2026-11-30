@@ -361,21 +361,21 @@ function normalizeNode(node, inputPorts, outputPorts, remoteTools, structs) {
     }
   }
   if (['construct_list', 'list_append', 'foreach'].includes(node.type) && node.item_type !== undefined
-    && !['string', 'int'].includes(node.item_type)
+    && !['String', 'Int'].includes(node.item_type)
     && !(/^struct:[A-Za-z_][A-Za-z0-9_]*$/.test(node.item_type || '')
       && structs.some((item) => item.id === node.item_type.slice('struct:'.length)))) return null;
   if (node.type === 'construct_list') {
-    normalized.item_type = (['string', 'int'].includes(node.item_type) || /^struct:[A-Za-z_][A-Za-z0-9_]*$/.test(node.item_type || '')) ? node.item_type : 'string';
+    normalized.item_type = (['String', 'Int'].includes(node.item_type) || /^struct:[A-Za-z_][A-Za-z0-9_]*$/.test(node.item_type || '')) ? node.item_type : 'String';
     normalized.initial_value_count = Number.isInteger(node.initial_value_count) ? Math.min(20, Math.max(0, node.initial_value_count)) : 1;
     normalized.dataInputPorts = Array.from({ length: normalized.initial_value_count }, (_, index) => `${normalized.item_type}-in-${index}`);
   }
   if (node.type === 'list_append') {
-    normalized.item_type = (['string', 'int'].includes(node.item_type) || /^struct:[A-Za-z_][A-Za-z0-9_]*$/.test(node.item_type || '')) ? node.item_type : 'string';
+    normalized.item_type = (['String', 'Int'].includes(node.item_type) || /^struct:[A-Za-z_][A-Za-z0-9_]*$/.test(node.item_type || '')) ? node.item_type : 'String';
     normalized.position = ['start', 'end'].includes(node.position) ? node.position : 'end';
   }
-  if (node.type === 'foreach') normalized.item_type = (['string', 'int'].includes(node.item_type) || /^struct:[A-Za-z_][A-Za-z0-9_]*$/.test(node.item_type || '')) ? node.item_type : 'string';
+  if (node.type === 'foreach') normalized.item_type = (['String', 'Int'].includes(node.item_type) || /^struct:[A-Za-z_][A-Za-z0-9_]*$/.test(node.item_type || '')) ? node.item_type : 'String';
   if (['while_pop', 'list_length', 'list_get', 'list_slice'].includes(node.type)) {
-    if (!['list-string', 'list-int'].includes(node.value_type)
+    if (!['List<String>', 'List<Int>'].includes(node.value_type)
       && !(/^list-struct:[A-Za-z_][A-Za-z0-9_]*$/.test(node.value_type || '')
         && (structs || []).some((item) => item.id === node.value_type.slice('list-struct:'.length)))) return null;
     normalized.value_type = node.value_type;
@@ -517,8 +517,8 @@ function normalizeNode(node, inputPorts, outputPorts, remoteTools, structs) {
 
 export function migrateWorkflowToCurrentVersion(workflow) {
   workflow = migrateSubprocessWorkflowFormat(workflow);
-  if (!['1.6', '1.7'].includes(workflow?.schema_version)) return workflow;
   const migrated = structuredClone(workflow);
+  if (!['1.6', '1.7'].includes(migrated?.schema_version)) return migrated;
   migrated.schema_version = WORKFLOW_SCHEMA_VERSION;
   for (const node of migrated.nodes || []) {
     if (node?.type !== 'router') continue;
@@ -561,7 +561,7 @@ export function loadSnapshot(saved, metadata = null) {
         if (!Array.isArray(tool[field]) || tool[field].some((port) => !port || typeof port.name !== 'string' || !port.name.trim() || ['control-in', 'control-out'].includes(port.name) || !DATA_TYPES.has(port.type))) return false;
         if (new Set(tool[field].map((port) => port.name.toLowerCase())).size !== tool[field].length) return false;
       }
-      if (tool.kind === 'local' && tool.input_ports.some((port) => !['string', 'int'].includes(port.type))) return false;
+      if (tool.kind === 'local' && tool.input_ports.some((port) => !['String', 'Int'].includes(port.type))) return false;
       remoteTools.push(structuredClone(tool));
     }
     const remoteToolsByName = new Map(remoteTools.map((tool) => [tool.name, tool]));
@@ -572,13 +572,13 @@ export function loadSnapshot(saved, metadata = null) {
       if (declaration && declaration.kind !== 'local') return false;
       if (!declaration) {
         if (remoteTools.some((tool) => tool.name.toLowerCase() === name.toLowerCase())) return false;
-        declaration = { name, kind: 'local', input_ports: [], output_ports: [{ name: 'output', type: 'string' }] };
+        declaration = { name, kind: 'local', input_ports: [], output_ports: [{ name: 'output', type: 'String' }] };
         remoteTools.push(declaration);
         remoteToolsByName.set(name, declaration);
       }
       for (const parameter of node.arguments.parameters || []) {
         if (typeof parameter === 'string' && parameter && !declaration.input_ports.some((port) => port.name === parameter)) {
-          declaration.input_ports.push({ name: parameter, type: 'string' });
+          declaration.input_ports.push({ name: parameter, type: 'String' });
         }
       }
     }

@@ -7,13 +7,13 @@ import { createLifecyclePreview } from './static/workflow/domain/lifecycle-previ
 
 const node = (id, type = 'construct_content', extra = {}) => ({ id, type, name: id, ...extra });
 const control = (fromId, toId, fromPortId = 'control-out', toPortId = 'control-in') => ({ fromId, fromPortId, toId, toPortId, type: 'control' });
-const data = (fromId, toId, fromPortId = 'content-out', toPortId = 'content-in') => ({ fromId, fromPortId, toId, toPortId, type: 'content' });
+const data = (fromId, toId, fromPortId = 'content-out', toPortId = 'content-in') => ({ fromId, fromPortId, toId, toPortId, type: 'String' });
 const tree = () => ({
   nodes: [node('i', 'input'), node('r', 'router', { branches: [{ id: 'a', name: 'A' }] }), node('a'), node('b'), node('oa', 'output'), node('ob', 'output')],
   connections: [control('i', 'r'), control('r', 'a', 'a'), control('r', 'b', 'branch$others'), control('a', 'oa'), control('b', 'ob')],
 });
 const loop = () => ({
-  nodes: [node('i', 'input'), node('f', 'foreach', { item_type: 'content' }), node('body'), node('o', 'output')],
+  nodes: [node('i', 'input'), node('f', 'foreach', { item_type: 'String' }), node('body'), node('o', 'output')],
   connections: [control('i', 'f'), control('f', 'body', 'loop-out'), control('body', 'f', 'control-out', 'loop-in'), control('f', 'o')],
 });
 const messages = (result) => result.errors.map((error) => error.message).join('\n');
@@ -116,7 +116,7 @@ test('unclosed loop, outside entry to loop-in, and branches in body fail', () =>
 
 test('foreach inside a branch inherits the branch parent, not root', () => {
   const graph = tree();
-  Object.assign(graph.nodes.find((item) => item.id === 'a'), { type: 'foreach', item_type: 'content' });
+  Object.assign(graph.nodes.find((item) => item.id === 'a'), { type: 'foreach', item_type: 'String' });
   graph.nodes.push(node('body'));
   graph.connections.push(control('a', 'body', 'loop-out'), control('body', 'a', 'control-out', 'loop-in'), data('i', 'body'), data('a', 'body', 'item-out'));
   const result = compileLifecycles(graph);
@@ -248,9 +248,9 @@ test('preview renders legend, parent labels, boundary ports, errors, invalidatio
 test('Context remains an explicit escape hatch without a leaking data edge', () => {
   const graph = loop();
   Object.assign(graph.nodes.find((item) => item.id === 'body'), {
-    type: 'context_write', value_type: 'content', context_id_source: 'fixed', context_id: 'accumulator',
+    type: 'context_write', value_type: 'String', context_id_source: 'fixed', context_id: 'accumulator',
   });
-  graph.nodes.push(node('read', 'context_read', { value_type: 'content', context_id_source: 'fixed', context_id: 'accumulator' }));
+  graph.nodes.push(node('read', 'context_read', { value_type: 'String', context_id_source: 'fixed', context_id: 'accumulator' }));
   graph.connections.find((edge) => edge.fromId === 'f' && edge.fromPortId === 'control-out').toId = 'read';
   graph.connections.push(control('read', 'o'), data('f', 'body', 'item-out', 'value-in'), data('read', 'o', 'value-out'));
   assert.deepEqual(compileLifecycles(graph).errors, []);
@@ -258,7 +258,7 @@ test('Context remains an explicit escape hatch without a leaking data edge', () 
 
 test('two sequential loops get sibling bodies and cannot exchange local values', () => {
   const graph = loop();
-  graph.nodes.push(node('g', 'foreach', { item_type: 'content' }), node('body2'));
+  graph.nodes.push(node('g', 'foreach', { item_type: 'String' }), node('body2'));
   graph.connections.find((edge) => edge.fromId === 'f' && edge.fromPortId === 'control-out').toId = 'g';
   graph.connections.push(control('g', 'body2', 'loop-out'), control('body2', 'g', 'control-out', 'loop-in'), control('g', 'o'));
   const result = compileLifecycles(graph);
@@ -270,7 +270,7 @@ test('two sequential loops get sibling bodies and cannot exchange local values',
 
 test('nested foreach is not silently permitted by the existing no-branch loop rule', () => {
   const graph = loop();
-  Object.assign(graph.nodes.find((item) => item.id === 'body'), { type: 'foreach', item_type: 'content' });
+  Object.assign(graph.nodes.find((item) => item.id === 'body'), { type: 'foreach', item_type: 'String' });
   graph.nodes.push(node('nested'));
   graph.connections.push(control('body', 'nested', 'loop-out'), control('nested', 'body', 'control-out', 'loop-in'));
   assert.match(messages(compileLifecycles(graph)), /循环体内不允许多分支节点/);

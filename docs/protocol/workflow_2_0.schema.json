@@ -137,7 +137,7 @@
         },
         "type": {
           "type": "string",
-          "pattern": "^(string|int|list-string|list-int|map-string|struct:[A-Za-z_][A-Za-z0-9_]*|list-struct:[A-Za-z_][A-Za-z0-9_]*)$"
+          "pattern": "^(String|Int|List<String>|List<Int>|Map<String>|struct:[A-Za-z_][A-Za-z0-9_]*|list-struct:[A-Za-z_][A-Za-z0-9_]*)$"
         }
       },
       "additionalProperties": false
@@ -452,11 +452,11 @@
                     "anyOf": [
                       {
                         "enum": [
-                          "string",
-                          "int",
-                          "map-string",
-                          "list-string",
-                          "list-int"
+                          "String",
+                          "Int",
+                          "Map<String>",
+                          "List<String>",
+                          "List<Int>"
                         ]
                       },
                       {
@@ -502,11 +502,11 @@
                   "properties": {
                     "value_type": {
                       "enum": [
-                        "string",
-                        "int",
-                        "map-string",
-                        "list-string",
-                        "list-int"
+                        "String",
+                        "Int",
+                        "Map<String>",
+                        "List<String>",
+                        "List<Int>"
                       ]
                     }
                   }
@@ -616,8 +616,8 @@
                     "anyOf": [
                       {
                         "enum": [
-                          "list-string",
-                          "list-int"
+                          "List<String>",
+                          "List<Int>"
                         ]
                       },
                       {
@@ -695,8 +695,8 @@
                     "anyOf": [
                       {
                         "enum": [
-                          "list-string",
-                          "list-int"
+                          "List<String>",
+                          "List<Int>"
                         ]
                       },
                       {
@@ -737,8 +737,8 @@
                     "anyOf": [
                       {
                         "enum": [
-                          "list-string",
-                          "list-int"
+                          "List<String>",
+                          "List<Int>"
                         ]
                       },
                       {
@@ -818,8 +818,8 @@
                     "anyOf": [
                       {
                         "enum": [
-                          "list-string",
-                          "list-int"
+                          "List<String>",
+                          "List<Int>"
                         ]
                       },
                       {
@@ -1028,11 +1028,11 @@
             {
               "enum": [
                 "control",
-                "string",
-                "int",
-                "list-string",
-                "list-int",
-                "map-string"
+                "String",
+                "Int",
+                "List<String>",
+                "List<Int>",
+                "Map<String>"
               ]
             },
             {
@@ -1096,11 +1096,11 @@
           },
           "type": {
             "enum": [
-              "string",
-              "int",
-              "map-string",
-              "list-string",
-              "list-int"
+              "String",
+              "Int",
+              "Map<String>",
+              "List<String>",
+              "List<Int>"
             ]
           }
         },

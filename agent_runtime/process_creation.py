@@ -53,7 +53,6 @@ def build_workflow_process(
     from workflow_validator import validate_workflow
 
     process_permissions = snapshot_process_permissions(permissions)
-
     if not isinstance(file_name, str) or not file_name.strip():
         raise ValueError("工作流文件名不能为空")
     if not isinstance(terminal_id, str) or not terminal_id.strip():

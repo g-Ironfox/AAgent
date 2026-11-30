@@ -288,7 +288,8 @@ export function createWorkflowEditor(elements, markChanged) {
       const end = portCenter(connection.toId, connection.toPortId, 'input', connection.type);
       if (!start || !end) continue;
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('class', `connection-path ${connection.type}`);
+      path.setAttribute('class', 'connection-path');
+      path.setAttribute('data-connection-type', connection.type);
       setConnectionColor(path, connection.type, `connection-color:${connection.id}`);
       path.setAttribute('d', connectionPath(start, end));
       lifecyclePreview.decorateConnection(path, connection);
@@ -304,7 +305,8 @@ export function createWorkflowEditor(elements, markChanged) {
       const anchor = portCenter(drag.anchorNodeId, drag.anchorPortId, drag.anchorDirection, drag.type);
       if (anchor) {
         const preview = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        preview.setAttribute('class', `connection-path preview ${drag.type}`);
+        preview.setAttribute('class', 'connection-path preview');
+        preview.setAttribute('data-connection-type', drag.type);
         setConnectionColor(preview, drag.type, `connection-preview:${drag.type}`);
         preview.setAttribute('d', drag.anchorDirection === 'output' ? connectionPath(anchor, canvasPoint) : connectionPath(canvasPoint, anchor));
         paths.push(preview);

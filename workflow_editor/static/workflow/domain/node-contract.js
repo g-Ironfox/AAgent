@@ -1,4 +1,4 @@
-export const DATA_TYPES = new Set(['string', 'int', 'map-string', 'list-string', 'list-int']);
+export const DATA_TYPES = new Set(['String', 'Int', 'Map<String>', 'List<String>', 'List<Int>']);
 
 export const NODE_TYPES = new Set([
   'input',
@@ -56,7 +56,16 @@ export function boundaryPorts(ports) {
 }
 
 function listTypeForItem(itemType) {
+  if (itemType === 'String') return 'List<String>';
+  if (itemType === 'Int') return 'List<Int>';
   return `list-${itemType}`;
+}
+
+function listItemType(valueType) {
+  if (valueType === 'List<String>') return 'String';
+  if (valueType === 'List<Int>') return 'Int';
+  if (typeof valueType === 'string' && valueType.startsWith('list-struct:')) return valueType.slice('list-'.length);
+  return null;
 }
 
 function structsFor(node) {
@@ -103,7 +112,7 @@ export function portsForNode(node) {
   if (node.type === 'router') {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '触发', multiple: false },
-      { id: 'content-in', direction: 'input', type: 'string', label: '输入', title: '输入内容', multiple: false },
+      { id: 'content-in', direction: 'input', type: 'String', label: '输入', title: '输入内容', multiple: false },
       ...(node.branches || []).map((branch) => ({ id: branch.id, direction: 'output', type: 'control', label: branch.name, title: branch.name, multiple: false })),
       { id: 'branch$others', direction: 'output', type: 'control', label: '其它', title: '没有分支名称匹配时执行', multiple: false },
     ];
@@ -112,45 +121,45 @@ export function portsForNode(node) {
     const fields = [['tool_name', 'name-in', '名称'], ['description', 'description-in', '描述'], ['schema', 'schema-in', '参数 Schema'], ['required', 'required-in', '必填参数']];
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '构造一个 Tool JSON', multiple: false },
-      ...fields.filter(([field]) => node[`${field}_source`] === 'port').map(([, id, label]) => ({ id, direction: 'input', type: id === 'required-in' ? 'list-string' : 'string', label, title: label, multiple: false })),
+      ...fields.filter(([field]) => node[`${field}_source`] === 'port').map(([, id, label]) => ({ id, direction: 'input', type: id === 'required-in' ? 'List<String>' : 'String', label, title: label, multiple: false })),
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: 'tool-out', direction: 'output', type: 'string', label: 'Tool JSON', title: '单个工具定义的 JSON 文本，可用构造列表拼装为 list-string', multiple: true },
+      { id: 'tool-out', direction: 'output', type: 'String', label: 'Tool JSON', title: '单个工具定义的 JSON 文本，可用构造列表拼装为 List<String>', multiple: true },
     ];
   }
   if (node.type === 'construct_message') {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '触发', multiple: false },
-      { id: 'content-in', direction: 'input', type: 'string', label: 'Content', title: 'Message content', multiple: false },
-      { id: 'reasoning-in', direction: 'input', type: 'string', label: 'Reasoning (optional)', title: 'Assistant reasoning_content; omitted when unconnected', multiple: false },
-      { id: 'tool-calls-in', direction: 'input', type: 'list-string', label: 'Tool calls (optional)', title: 'Assistant calls: list of JSON strings from LLM; empty list omitted', multiple: false },
-      { id: 'tool-call-id-in', direction: 'input', type: 'string', label: 'Tool call ID (optional)', title: 'Tool result: matching tool_call_id', multiple: false },
+      { id: 'content-in', direction: 'input', type: 'String', label: 'Content', title: 'Message content', multiple: false },
+      { id: 'reasoning-in', direction: 'input', type: 'String', label: 'Reasoning (optional)', title: 'Assistant reasoning_content; omitted when unconnected', multiple: false },
+      { id: 'tool-calls-in', direction: 'input', type: 'List<String>', label: 'Tool calls (optional)', title: 'Assistant calls: list of JSON strings from LLM; empty list omitted', multiple: false },
+      { id: 'tool-call-id-in', direction: 'input', type: 'String', label: 'Tool call ID (optional)', title: 'Tool result: matching tool_call_id', multiple: false },
       ...(node.role_source === 'port'
-        ? [{ id: 'role-in', direction: 'input', type: 'string', label: 'Role', title: 'Message role', multiple: false }]
+        ? [{ id: 'role-in', direction: 'input', type: 'String', label: 'Role', title: 'Message role', multiple: false }]
         : []),
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: 'content-out', direction: 'output', type: 'string', label: 'JSON Content', title: '构造后的 Message JSON', multiple: true },
+      { id: 'content-out', direction: 'output', type: 'String', label: 'JSON Content', title: '构造后的 Message JSON', multiple: true },
     ];
   }
   if (node.type === 'construct_content') {
     const inputPorts = (node.dataInputPorts || []).map((portId, index) => ({
-      id: portId, direction: 'input', type: 'string', label: `内容 ${index}`, title: '构造内容输入', multiple: false,
+      id: portId, direction: 'input', type: 'String', label: `内容 ${index}`, title: '构造内容输入', multiple: false,
     }));
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '触发', multiple: false },
       ...inputPorts,
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: 'content-out', direction: 'output', type: 'string', label: 'Content', title: '构造后的 Content', multiple: true },
+      { id: 'content-out', direction: 'output', type: 'String', label: 'Content', title: '构造后的 Content', multiple: true },
     ];
   }
   if (node.type === 'construct_map_content') {
     const inputPorts = (node.mappings || []).filter((item) => item.value_source === 'port').map((item) => ({
-      id: item.port_id, direction: 'input', type: 'string', label: item.key, title: `Map value: ${item.key}`, multiple: false,
+      id: item.port_id, direction: 'input', type: 'String', label: item.key, title: `Map value: ${item.key}`, multiple: false,
     }));
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '构造 Map', multiple: false },
       ...inputPorts,
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: 'map-out', direction: 'output', type: 'map-string', label: 'Map', title: 'Map-Content', multiple: true },
+      { id: 'map-out', direction: 'output', type: 'Map<String>', label: 'Map', title: 'Map-Content', multiple: true },
     ];
   }
   if (node.type === 'construct_struct') {
@@ -176,7 +185,7 @@ export function portsForNode(node) {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '读取字段', multiple: false },
       { id: 'struct-in', direction: 'input', type: `struct:${node.struct_id}`, color: structColor(node, `struct:${node.struct_id}`), label: definition?.name || node.struct_id, title: `struct:${node.struct_id}`, multiple: false },
-      ...(node.has_fallback ? [{ id: 'fallback-in', direction: 'input', type: field?.type || 'string', color: structColor(node, field?.type), label: 'Fallback', title: '字段缺失时的替代值', multiple: false }] : []),
+      ...(node.has_fallback ? [{ id: 'fallback-in', direction: 'input', type: field?.type || 'String', color: structColor(node, field?.type), label: 'Fallback', title: '字段缺失时的替代值', multiple: false }] : []),
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
       ...(field ? [{ id: 'value-out', direction: 'output', type: field.type, color: structColor(node, field.type), label: node.field, title: `${node.field}: ${field.type}`, multiple: true }] : []),
     ];
@@ -205,46 +214,46 @@ export function portsForNode(node) {
     ];
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: toJson ? '转换为 JSON' : '解析 JSON', multiple: false },
-      { id: toJson ? 'value-in' : 'content-in', direction: 'input', type: toJson ? valueType : 'string', color: structColor(node, valueType), label: toJson ? valueType : 'JSON', title: toJson ? valueType : 'JSON content', multiple: false },
+      { id: toJson ? 'value-in' : 'content-in', direction: 'input', type: toJson ? valueType : 'String', color: structColor(node, valueType), label: toJson ? valueType : 'JSON', title: toJson ? valueType : 'JSON content', multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: toJson ? 'content-out' : 'value-out', direction: 'output', type: toJson ? 'string' : valueType, color: structColor(node, valueType), label: toJson ? 'JSON' : valueType, title: toJson ? 'JSON content' : valueType, multiple: true },
+      { id: toJson ? 'content-out' : 'value-out', direction: 'output', type: toJson ? 'String' : valueType, color: structColor(node, valueType), label: toJson ? 'JSON' : valueType, title: toJson ? 'JSON content' : valueType, multiple: true },
     ];
   }
   if (node.type === 'number_to_content') {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '数字转文本', multiple: false },
-      { id: 'number-in', direction: 'input', type: 'int', label: '数字', title: '要转换的有限数值', multiple: false },
+      { id: 'number-in', direction: 'input', type: 'Int', label: '数字', title: '要转换的有限数值', multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: 'content-out', direction: 'output', type: 'string', label: '文本', title: '数字的文本表示', multiple: true },
+      { id: 'content-out', direction: 'output', type: 'String', label: '文本', title: '数字的文本表示', multiple: true },
     ];
   }
   if (node.type === 'map_content_get') {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '查询 Map', multiple: false },
-      { id: 'map-in', direction: 'input', type: 'map-string', label: 'Map', title: 'Map-Content', multiple: false },
-      { id: 'key-in', direction: 'input', type: 'string', label: 'Key', title: '查找键', multiple: false },
+      { id: 'map-in', direction: 'input', type: 'Map<String>', label: 'Map', title: 'Map-Content', multiple: false },
+      { id: 'key-in', direction: 'input', type: 'String', label: 'Key', title: '查找键', multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: 'content-out', direction: 'output', type: 'string', label: 'Content', title: '查找到的 Content', multiple: true },
+      { id: 'content-out', direction: 'output', type: 'String', label: 'Content', title: '查找到的 Content', multiple: true },
     ];
   }
   if (node.type === 'read_terminal_queue') {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '读取并消费未读消息，队列为空时挂起', multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '读取后继续', multiple: false },
-      { id: 'list-out', direction: 'output', type: 'list-string', label: '未读消息', title: '当前终端进程的未消费消息，按到达顺序输出并消费', multiple: true },
+      { id: 'list-out', direction: 'output', type: 'List<String>', label: '未读消息', title: '当前终端进程的未消费消息，按到达顺序输出并消费', multiple: true },
     ];
   }
   if (node.type === 'output_to_terminal') {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '输出到终端', multiple: false },
-      { id: 'content-in', direction: 'input', type: 'string', label: 'string', title: '要输出的文本', multiple: false },
+      { id: 'content-in', direction: 'input', type: 'String', label: 'content', title: '要输出的文本', multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '输出后继续', multiple: false },
     ];
   }
   if (node.type === 'deserialize_json') {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '触发 JSON 反序列化', multiple: false },
-      { id: 'content-in', direction: 'input', type: 'string', label: 'JSON', title: 'JSON 对象字符串', multiple: false },
+      { id: 'content-in', direction: 'input', type: 'String', label: 'JSON', title: 'JSON 对象字符串', multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
       ...node.outputs.map((output) => ({ id: output.key, direction: 'output', type: output.type, label: output.key, title: output.type, multiple: true })),
     ];
@@ -267,11 +276,11 @@ export function portsForNode(node) {
     ];
   }
   if (node.type === 'list_get') {
-    const itemType = node.value_type?.replace(/^list-/, '');
+    const itemType = listItemType(node.value_type);
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '按下标获取列表元素', multiple: false },
       { id: 'list-in', direction: 'input', type: node.value_type, color: structColor(node, node.value_type), label: '列表', title: node.value_type, multiple: false },
-      ...(node.index_source === 'fixed' ? [] : [{ id: 'index-in', direction: 'input', type: 'int', label: '下标', title: '整数下标，负数从末尾倒数（-1 为最后一个）', multiple: false }]),
+      ...(node.index_source === 'fixed' ? [] : [{ id: 'index-in', direction: 'input', type: 'Int', label: '下标', title: '整数下标，负数从末尾倒数（-1 为最后一个）', multiple: false }]),
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
       { id: 'item-out', direction: 'output', type: itemType, color: structColor(node, itemType), label: '元素', title: itemType, multiple: true },
     ];
@@ -281,14 +290,14 @@ export function portsForNode(node) {
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '计算列表长度', multiple: false },
       { id: 'list-in', direction: 'input', type: node.value_type, color: structColor(node, node.value_type), label: '列表', title: node.value_type, multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: 'length-out', direction: 'output', type: 'int', label: '长度', title: '列表元素个数', multiple: true },
+      { id: 'length-out', direction: 'output', type: 'Int', label: '长度', title: '列表元素个数', multiple: true },
     ];
   }
   if (node.type === 'list_slice') {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '按 Python 切片规则截取列表', multiple: false },
       { id: 'list-in', direction: 'input', type: node.value_type, color: structColor(node, node.value_type), label: '列表', title: node.value_type, multiple: false },
-      ...['start', 'stop', 'step'].filter((name) => node[`${name}_source`] !== 'fixed').map((name) => ({ id: `${name}-in`, direction: 'input', type: 'int', label: name, title: `${name}（可选）`, multiple: false })),
+      ...['start', 'stop', 'step'].filter((name) => node[`${name}_source`] !== 'fixed').map((name) => ({ id: `${name}-in`, direction: 'input', type: 'Int', label: name, title: `${name}（可选）`, multiple: false })),
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
       { id: 'list-out', direction: 'output', type: node.value_type, color: structColor(node, node.value_type), label: '切片列表', title: node.value_type, multiple: true },
     ];
@@ -304,9 +313,9 @@ export function portsForNode(node) {
   }
   if (['foreach', 'while_pop'].includes(node.type)) {
     const isPop = node.type === 'while_pop';
-    const itemType = isPop ? node.value_type?.replace(/^list-/, '') : node.item_type;
+    const itemType = isPop ? listItemType(node.value_type) : node.item_type;
     const inputPorts = isPop
-      ? ((node.context_id_source || 'port') === 'port' ? [{ id: 'context-id', direction: 'input', type: 'string', label: 'Context ID', title: node.value_type, multiple: false }] : [])
+      ? ((node.context_id_source || 'port') === 'port' ? [{ id: 'context-id', direction: 'input', type: 'String', label: 'Context ID', title: node.value_type, multiple: false }] : [])
       : [{ id: 'list-in', direction: 'input', type: listTypeForItem(itemType), color: structColor(node, listTypeForItem(itemType)), label: '列表', title: listTypeForItem(itemType), multiple: false }];
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '触发遍历', multiple: false },
@@ -324,7 +333,7 @@ export function portsForNode(node) {
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: `创建 ${label}`, multiple: false },
       { id: 'initial-value', direction: 'input', type: node.value_type, color: structColor(node, node.value_type), label: '初始值', title: node.value_type, multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: idPort, direction: 'output', type: 'string', label: `${label} ID`, title: `${label} ID`, multiple: true },
+      { id: idPort, direction: 'output', type: 'String', label: `${label} ID`, title: `${label} ID`, multiple: true },
     ];
   }
   if (node.type === 'context_read') {
@@ -336,7 +345,7 @@ export function portsForNode(node) {
       { id: 'value-out', direction: 'output', type: node.value_type, color: structColor(node, node.value_type), label: '值', title: node.value_type, multiple: true },
     ];
     if ((node.context_id_source || 'port') === 'port') {
-      ports.splice(1, 0, { id: idPort, direction: 'input', type: 'string', label: `${label} ID`, title: `${label} ID`, multiple: false });
+      ports.splice(1, 0, { id: idPort, direction: 'input', type: 'String', label: `${label} ID`, title: `${label} ID`, multiple: false });
     }
     return ports;
   }
@@ -347,11 +356,11 @@ export function portsForNode(node) {
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: `修改 ${label}`, multiple: false },
       { id: 'value-in', direction: 'input', type: node.value_type, color: structColor(node, node.value_type), label: '新值', title: node.value_type, multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-      { id: idPort, direction: 'output', type: 'string', label: `${label} ID`, title: `${label} ID`, multiple: true },
+      { id: idPort, direction: 'output', type: 'String', label: `${label} ID`, title: `${label} ID`, multiple: true },
       { id: 'value-out', direction: 'output', type: node.value_type, color: structColor(node, node.value_type), label: '新值', title: node.value_type, multiple: true },
     ];
     if ((node.context_id_source || 'port') === 'port') {
-      ports.splice(1, 0, { id: idPort, direction: 'input', type: 'string', label: `${label} ID`, title: `${label} ID`, multiple: false });
+      ports.splice(1, 0, { id: idPort, direction: 'input', type: 'String', label: `${label} ID`, title: `${label} ID`, multiple: false });
     }
     return ports;
   }
@@ -370,7 +379,7 @@ export function portsForNode(node) {
     const parameterPorts = (node.parameters || []).map((parameter) => ({
       id: isRemote ? parameter.name : parameter,
       direction: 'input',
-      type: isRemote ? parameter.type : 'string',
+      type: isRemote ? parameter.type : 'String',
       label: isRemote ? parameter.name : parameter,
       title: `工具参数: ${isRemote ? parameter.name : parameter}`,
       multiple: false,
@@ -380,7 +389,7 @@ export function portsForNode(node) {
       : [{
         id: node.type === 'remote_async_tool' ? 'task_id' : 'output',
         direction: 'output',
-        type: 'string',
+        type: 'String',
         label: node.type === 'remote_async_tool' ? 'Task ID' : '结果',
         title: node.type === 'remote_async_tool' ? '已发布任务 ID' : '工具执行结果',
         multiple: true,
@@ -395,34 +404,34 @@ export function portsForNode(node) {
   if (node.type === 'json_tool') {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '触发', multiple: false },
-      { id: 'tool-name', direction: 'input', type: 'string', label: '工具名', title: '工具名称', multiple: false },
-      { id: 'arguments-json', direction: 'input', type: 'string', label: '参数 JSON', title: '工具参数 JSON 对象', multiple: false },
+      { id: 'tool-name', direction: 'input', type: 'String', label: '工具名', title: '工具名称', multiple: false },
+      { id: 'arguments-json', direction: 'input', type: 'String', label: '参数 JSON', title: '工具参数 JSON 对象', multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
       { id: 'error-out', direction: 'output', type: 'control', label: '错误', title: '工具调用失败', multiple: false },
-      { id: 'result-json', direction: 'output', type: 'string', label: '结果 JSON', title: '工具结果 JSON', multiple: true },
-      { id: 'error-json', direction: 'output', type: 'string', label: '错误 JSON', title: '工具调用错误信息', multiple: true },
+      { id: 'result-json', direction: 'output', type: 'String', label: '结果 JSON', title: '工具结果 JSON', multiple: true },
+      { id: 'error-json', direction: 'output', type: 'String', label: '错误 JSON', title: '工具调用错误信息', multiple: true },
     ];
   }
   if (node.type === "spawn_and_wait_subprocess") {
     return [
       { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '拉起并等待子进程', multiple: false },
-      { id: 'workflow-file', direction: 'input', type: 'string', label: 'Workflow 文件名', title: '工作区精确文件名，含扩展名', multiple: false },
-      { id: 'arguments-json', direction: 'input', type: 'string', label: '参数 JSON', title: '键名对应目标 Workflow 的输入接口', multiple: false },
+      { id: 'workflow-file', direction: 'input', type: 'String', label: 'Workflow 文件名', title: '工作区精确文件名，含扩展名', multiple: false },
+      { id: 'arguments-json', direction: 'input', type: 'String', label: '参数 JSON', title: '键名对应目标 Workflow 的输入接口', multiple: false },
       { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '结果回填后继续', multiple: false },
       { id: 'error-out', direction: 'output', type: 'control', label: '错误', title: '子进程失败或终止后继续；可选连接', multiple: false },
-      { id: 'result-json', direction: 'output', type: 'string', label: '结果 JSON', title: '子进程输出组成的 JSON 对象', multiple: true },
-      { id: 'error-json', direction: 'output', type: 'string', label: '错误 JSON', title: '子进程文件名、进程 ID、状态和错误文本', multiple: true },
+      { id: 'result-json', direction: 'output', type: 'String', label: '结果 JSON', title: '子进程输出组成的 JSON 对象', multiple: true },
+      { id: 'error-json', direction: 'output', type: 'String', label: '错误 JSON', title: '子进程文件名、进程 ID、状态和错误文本', multiple: true },
     ];
   }
   const ports = [
     { id: 'control-in', direction: 'input', type: 'control', label: '触发', title: '触发', multiple: false },
-    { id: 'messages-in', direction: 'input', type: 'list-string', label: 'Messages JSON', title: '每项为一个 Message JSON 字符串', multiple: false },
-    ...(node.tool_calls === true ? [{ id: node.tools_source === 'definitions' ? 'tools-in' : 'available-tools-in', direction: 'input', type: 'list-string', label: node.tools_source === 'definitions' ? 'Tools JSON' : '可用 Tools', title: node.tools_source === 'definitions' ? '每项为一个 Tool 定义的 JSON 文本；空列表表示不使用工具' : '覆盖默认工具列表；名称必须来自 metadata.tools', multiple: false }] : []),
+    { id: 'messages-in', direction: 'input', type: 'List<String>', label: 'Messages JSON', title: '每项为一个 Message JSON 字符串', multiple: false },
+    ...(node.tool_calls === true ? [{ id: node.tools_source === 'definitions' ? 'tools-in' : 'available-tools-in', direction: 'input', type: 'List<String>', label: node.tools_source === 'definitions' ? 'Tools JSON' : '可用 Tools', title: node.tools_source === 'definitions' ? '每项为一个 Tool 定义的 JSON 文本；空列表表示不使用工具' : '覆盖默认工具列表；名称必须来自 metadata.tools', multiple: false }] : []),
     { id: 'control-out', direction: 'output', type: 'control', label: '下一步', title: '下一步', multiple: false },
-    { id: 'output', direction: 'output', type: 'string', label: '输出', title: '模型输出', multiple: true },
+    { id: 'output', direction: 'output', type: 'String', label: '输出', title: '模型输出', multiple: true },
   ];
-  if (node.think === true) ports.push({ id: 'reasoning', direction: 'output', type: 'string', label: '思考', title: '推理过程', multiple: true });
-  if (node.tool_calls === true) ports.push({ id: 'tool_calls', direction: 'output', type: 'list-string', label: 'Tool Calls', title: 'OpenAI 格式的 tool_calls JSON 数组', multiple: true });
+  if (node.think === true) ports.push({ id: 'reasoning', direction: 'output', type: 'String', label: '思考', title: '推理过程', multiple: true });
+  if (node.tool_calls === true) ports.push({ id: 'tool_calls', direction: 'output', type: 'List<String>', label: 'Tool Calls', title: 'OpenAI 格式的 tool_calls JSON 数组', multiple: true });
   return ports;
 }
 
@@ -499,19 +508,19 @@ function createNodeDefinition(type, nodes, configuration = null, viewport = null
   }
   if (type === 'number_to_content') return { type, name: `数字转文本 ${number}`, ...position };
   if (type === 'map_content_get') return { type, name: `Map 查找 ${number}`, ...position };
-  if (type === 'deserialize_json') return { type, name: `反序列化 JSON ${number}`, outputs: [{ key: 'value', type: 'string' }], ...position };
+  if (type === 'deserialize_json') return { type, name: `反序列化 JSON ${number}`, outputs: [{ key: 'value', type: 'String' }], ...position };
   if (type === 'read_terminal_queue') return { type, name: `读取终端消息缓冲区 ${number}`, ...position };
   if (type === 'output_to_terminal') return { type, name: `输出到终端 ${number}`, ...position };
-  if (type === 'construct_list') return { type, name: `构造列表 ${number}`, item_type: 'string', initial_value_count: 1, dataInputPorts: ['string-in-0'], ...position };
-  if (type === 'list_get') return { type, name: `按下标取元素 ${number}`, value_type: 'list-string', index_source: 'port', ...position };
-  if (type === 'list_length') return { type, name: `列表长度 ${number}`, value_type: 'list-string', ...position };
-  if (type === 'list_slice') return { type, name: `列表切片 ${number}`, value_type: 'list-string', ...position };
-  if (type === 'list_append') return { type, name: `List 追加 ${number}`, item_type: 'string', position: 'end', ...position };
-  if (type === 'while_pop') return { type, name: `弹出 Context 列表 ${number}`, value_type: 'list-string', position: 'end', context_id_source: 'port', ...position };
-  if (type === 'foreach') return { type, name: `遍历列表 ${number}`, item_type: 'string', ...position };
-  if (type === 'context_create') return { type, name: `创建 Context ${number}`, value_type: 'string', ...position };
-  if (type === 'context_read') return { type, name: `读取 Context ${number}`, value_type: 'string', context_id_source: 'port', ...position };
-  if (type === 'context_write') return { type, name: `修改 Context ${number}`, value_type: 'string', context_id_source: 'port', ...position };
+  if (type === 'construct_list') return { type, name: `构造列表 ${number}`, item_type: 'String', initial_value_count: 1, dataInputPorts: ['String-in-0'], ...position };
+  if (type === 'list_get') return { type, name: `按下标取元素 ${number}`, value_type: 'List<String>', index_source: 'port', ...position };
+  if (type === 'list_length') return { type, name: `列表长度 ${number}`, value_type: 'List<String>', ...position };
+  if (type === 'list_slice') return { type, name: `列表切片 ${number}`, value_type: 'List<String>', ...position };
+  if (type === 'list_append') return { type, name: `List 追加 ${number}`, item_type: 'String', position: 'end', ...position };
+  if (type === 'while_pop') return { type, name: `弹出 Context 列表 ${number}`, value_type: 'List<String>', position: 'end', context_id_source: 'port', ...position };
+  if (type === 'foreach') return { type, name: `遍历列表 ${number}`, item_type: 'String', ...position };
+  if (type === 'context_create') return { type, name: `创建 Context ${number}`, value_type: 'String', ...position };
+  if (type === 'context_read') return { type, name: `读取 Context ${number}`, value_type: 'String', context_id_source: 'port', ...position };
+  if (type === 'context_write') return { type, name: `修改 Context ${number}`, value_type: 'String', context_id_source: 'port', ...position };
   if (type === 'llm') return { type, name: `LLM ${number}`, model: '', tools: [], tools_source: 'definitions', think: false, tool_calls: false, ...position };
   if (type === 'tool') return { type, name: `Tool ${number}`, tool: '', parameters: [], outputs: [], mode: 'sync', timeout_ms: 10000, callback: null, ...position };
   if (type === 'local_tool') return { type, name: `Local Tool ${number}`, tool: '', parameters: [], ...position };

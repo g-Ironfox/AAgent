@@ -26,10 +26,10 @@ test('message ports accept native LLM calls and matching tool result IDs', () =>
   const message = { id: 'message', type: 'construct_message', role: 'assistant' };
   const llm = { id: 'llm', type: 'llm', tool_calls: true, think: true };
   const ports = portsForNode(message);
-  for (const [id, type] of [['reasoning-in', 'content'], ['tool-calls-in', 'list-content'], ['tool-call-id-in', 'content']]) {
+  for (const [id, type] of [['reasoning-in', 'String'], ['tool-calls-in', 'List<String>'], ['tool-call-id-in', 'String']]) {
     assert.ok(ports.some(port => port.id === id && port.type === type));
   }
-  const edge = { id: 'calls', fromId: 'llm', fromPortId: 'tool_calls', toId: 'message', toPortId: 'tool-calls-in', type: 'list-content' };
+  const edge = { id: 'calls', fromId: 'llm', fromPortId: 'tool_calls', toId: 'message', toPortId: 'tool-calls-in', type: 'List<String>' };
   assert.equal(isValidConnection(edge, [llm, message]), true);
-  assert.equal(isValidConnection({ ...edge, type: 'content' }, [llm, message]), false);
+  assert.equal(isValidConnection({ ...edge, type: 'String' }, [llm, message]), false);
 });

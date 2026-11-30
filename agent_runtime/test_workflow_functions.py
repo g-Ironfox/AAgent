@@ -22,8 +22,8 @@ def function_document(nested=False, wait=False, subprocess=False):
     functions = ['A', 'B'] if nested else ['A']
     doc['nodes'].insert(1, {'id': 'callA', 'type': 'function_call', 'arguments': {'function_id': 'A'}})
     doc['connections'] = [edge('in', 'callA'), edge('callA', 'out'),
-                          edge('in', 'callA', 'workflow:text', 'function:text', 'string'),
-                          edge('callA', 'out', 'function:text', 'workflow:text', 'string')]
+                          edge('in', 'callA', 'workflow:text', 'function:text', 'String'),
+                          edge('callA', 'out', 'function:text', 'workflow:text', 'String')]
     for fid in functions:
         doc['metadata']['functions'].append({'id': fid, 'name': fid, 'input_ports': copy.deepcopy(PORTS), 'output_ports': copy.deepcopy(PORTS)})
         doc['nodes'] += [{'id': fid + 'in', 'type': 'function_input', 'function_id': fid},
@@ -31,7 +31,7 @@ def function_document(nested=False, wait=False, subprocess=False):
         previous = source = fid + 'in'
         if fid == 'A' and nested:
             doc['nodes'].append({'id': 'callB', 'type': 'function_call', 'arguments': {'function_id': 'B'}})
-            doc['connections'] += [edge(previous, 'callB'), edge(source, 'callB', 'function:text', 'function:text', 'string')]
+            doc['connections'] += [edge(previous, 'callB'), edge(source, 'callB', 'function:text', 'function:text', 'String')]
             previous = source = 'callB'
         elif wait or subprocess:
             kind = 'spawn_and_wait_subprocess' if subprocess else 'read_terminal_queue'
@@ -43,10 +43,10 @@ def function_document(nested=False, wait=False, subprocess=False):
             doc['connections'].append(edge(previous, n['id']))
             previous = n['id']
             if subprocess:
-                doc['connections'].append(edge(source, previous, 'function:text', 'workflow:text', 'string'))
+                doc['connections'].append(edge(source, previous, 'function:text', 'workflow:text', 'String'))
                 source = previous
         doc['connections'] += [edge(previous, fid + 'out'), edge(source, fid + 'out',
-                                'workflow:text' if subprocess and source.endswith('wait') else 'function:text', 'function:text', 'string')]
+                                'workflow:text' if subprocess and source.endswith('wait') else 'function:text', 'function:text', 'String')]
     from test_support import json_subprocess_fixture
     return json_subprocess_fixture(doc)
 
@@ -107,8 +107,8 @@ class FunctionContractsTest(unittest.TestCase):
             (lambda d: d['nodes'].append({'id': 'second', 'type': 'function_input', 'function_id': 'A'}), 'control ports|exactly one'),
             (lambda d: d['nodes'].append({'id': 'orphan', 'type': 'function_input'}), 'must belong|required property'),
             (lambda d: d['nodes'][1]['arguments'].update(function_id='unknown'), 'unknown function'),
-            (lambda d: d['connections'].append(edge('in', 'Aout', 'workflow:text', 'function:text', 'string')), 'crosses function boundary'),
-            (lambda d: d['connections'].append(edge('Ain', 'out', 'function:text', 'workflow:text', 'string')), 'crosses function boundary'),
+            (lambda d: d['connections'].append(edge('in', 'Aout', 'workflow:text', 'function:text', 'String')), 'crosses function boundary'),
+            (lambda d: d['connections'].append(edge('Ain', 'out', 'function:text', 'workflow:text', 'String')), 'crosses function boundary'),
         ]
         for mutate, error in mutations:
             with self.subTest(error=error):
@@ -119,8 +119,8 @@ class FunctionContractsTest(unittest.TestCase):
 
     def test_input_and_output_same_name_different_types(self):
         doc = function_document()
-        doc['metadata']['functions'][0]['output_ports'] = [{'name': 'text', 'type': 'int'}]
-        with self.assertRaisesRegex(WorkflowValidationError, 'requires number'):
+        doc['metadata']['functions'][0]['output_ports'] = [{'name': 'text', 'type': 'Int'}]
+        with self.assertRaisesRegex(WorkflowValidationError, 'requires Int'):
             validate_workflow(doc)
 
     def test_function_has_independent_lifecycle(self):
@@ -128,16 +128,16 @@ class FunctionContractsTest(unittest.TestCase):
         doc['nodes'].append({'id': 'router', 'type': 'router', 'function_id': 'A', 'arguments': {'branches': [{'id': 'yes', 'name': 'yes'}]}})
         doc['nodes'].append({'id': 'Aout2', 'type': 'function_output', 'function_id': 'A'})
         doc['connections'] = [e for e in doc['connections'] if not (e['fromId'] == 'Ain' and e['type'] == 'control')]
-        doc['connections'] += [edge('Ain', 'router'), edge('Ain', 'router', 'function:text', 'content-in', 'string'),
+        doc['connections'] += [edge('Ain', 'router'), edge('Ain', 'router', 'function:text', 'content-in', 'String'),
                                edge('router', 'Aout', 'yes'), edge('router', 'Aout2', 'branch$others'),
-                               edge('Ain', 'Aout2', 'function:text', 'function:text', 'string')]
+                               edge('Ain', 'Aout2', 'function:text', 'function:text', 'String')]
         validate_workflow(doc)
         doc['nodes'].append({'id': 'local', 'type': 'construct_content', 'function_id': 'A',
                              'arguments': {'append_items': [{'type': 'fixed', 'value': 'branch-local'}]}})
         next(e for e in doc['connections'] if e['fromId'] == 'router' and e['fromPortId'] == 'yes')['toId'] = 'local'
         doc['connections'].append(edge('local', 'Aout'))
-        doc['connections'] = [e for e in doc['connections'] if not (e['toId'] == 'Aout2' and e['type'] == 'string')]
-        doc['connections'].append(edge('local', 'Aout2', 'content-out', 'function:text', 'string'))
+        doc['connections'] = [e for e in doc['connections'] if not (e['toId'] == 'Aout2' and e['type'] == 'String')]
+        doc['connections'].append(edge('local', 'Aout2', 'content-out', 'function:text', 'String'))
         with self.assertRaisesRegex(WorkflowValidationError, 'crosses lifecycle boundary'):
             validate_workflow(doc)
 
@@ -153,7 +153,7 @@ class FunctionProcessTest(unittest.TestCase):
         doc = function_document()
         doc['metadata']['functions'][0].update(input_ports=[], output_ports=[])
         doc['connections'] = [e for e in doc['connections'] if e['type'] == 'control']
-        doc['connections'].append(edge('in', 'out', 'workflow:text', 'workflow:text', 'string'))
+        doc['connections'].append(edge('in', 'out', 'workflow:text', 'workflow:text', 'String'))
         process = self.start(doc)
         self.drain()
         final = main.read_process(process['process_id']).to_record()
@@ -162,19 +162,19 @@ class FunctionProcessTest(unittest.TestCase):
 
     def test_function_can_execute_its_own_loop(self):
         doc = function_document()
-        doc['input_ports'][0]['type'] = 'list-string'
-        doc['nodes'][0]['workflowPorts'][0]['type'] = 'list-string'
-        doc['metadata']['functions'][0]['input_ports'][0]['type'] = 'list-string'
+        doc['input_ports'][0]['type'] = 'List<String>'
+        doc['nodes'][0]['workflowPorts'][0]['type'] = 'List<String>'
+        doc['metadata']['functions'][0]['input_ports'][0]['type'] = 'List<String>'
         doc['nodes'] += [
-            {'id': 'inner', 'type': 'foreach', 'function_id': 'A', 'arguments': {'item_type': 'string'}},
+            {'id': 'inner', 'type': 'foreach', 'function_id': 'A', 'arguments': {'item_type': 'String'}},
             {'id': 'body', 'type': 'construct_content', 'function_id': 'A', 'arguments': {'append_items': [{'type': 'fixed', 'value': 'body'}]}},
             {'id': 'done', 'type': 'construct_content', 'function_id': 'A', 'arguments': {'append_items': [{'type': 'fixed', 'value': 'done'}]}},
         ]
         doc['connections'] = [e for e in doc['connections'] if e['fromId'] != 'Ain']
-        next(e for e in doc['connections'] if e['fromId'] == 'in' and e['type'] == 'string')['type'] = 'list-string'
-        doc['connections'] += [edge('Ain', 'inner'), edge('Ain', 'inner', 'function:text', 'list-in', 'list-string'),
+        next(e for e in doc['connections'] if e['fromId'] == 'in' and e['type'] == 'String')['type'] = 'List<String>'
+        doc['connections'] += [edge('Ain', 'inner'), edge('Ain', 'inner', 'function:text', 'list-in', 'List<String>'),
                                edge('inner', 'body', 'loop-out'), edge('body', 'inner', into='loop-in'),
-                               edge('inner', 'done'), edge('done', 'Aout'), edge('done', 'Aout', 'content-out', 'function:text', 'string')]
+                               edge('inner', 'done'), edge('done', 'Aout'), edge('done', 'Aout', 'content-out', 'function:text', 'String')]
         process = self.start(doc, inputs={'text': ['a', 'b']})
         self.drain()
         final = main.read_process(process['process_id']).to_record()
@@ -194,7 +194,7 @@ class FunctionProcessTest(unittest.TestCase):
         doc['connections'] = [edge('in', 'make'), edge('make', 'callA'), edge('callA', 'json'), edge('json', 'out'),
                                edge('make', 'callA', 'struct-out', 'function:value', 'struct:Record'),
                                edge('callA', 'json', 'function:value', 'value-in', 'struct:Record'),
-                               edge('json', 'out', 'content-out', 'workflow:text', 'string'),
+                               edge('json', 'out', 'content-out', 'workflow:text', 'String'),
                                edge('Ain', 'Aout'), edge('Ain', 'Aout', 'function:value', 'function:value', 'struct:Record')]
         process = self.start(doc)
         self.drain()
@@ -204,23 +204,23 @@ class FunctionProcessTest(unittest.TestCase):
 
     def test_loop_calls_branching_function_with_fresh_arguments(self):
         doc = function_document(nested=True)
-        doc['input_ports'].append({'name': 'items', 'type': 'list-string'})
-        doc['nodes'][0]['workflowPorts'].append({'id': 'workflow:items', 'name': 'items', 'type': 'list-string'})
-        doc['nodes'] += [{'id': 'loop', 'type': 'foreach', 'arguments': {'item_type': 'string'}},
+        doc['input_ports'].append({'name': 'items', 'type': 'List<String>'})
+        doc['nodes'][0]['workflowPorts'].append({'id': 'workflow:items', 'name': 'items', 'type': 'List<String>'})
+        doc['nodes'] += [{'id': 'loop', 'type': 'foreach', 'arguments': {'item_type': 'String'}},
                          {'id': 'print', 'type': 'output_to_terminal'},
                          {'id': 'branch', 'type': 'router', 'function_id': 'B', 'arguments': {'branches': [{'id': 'one', 'name': 'one'}]}},
                          {'id': 'Bsecond', 'type': 'function_output', 'function_id': 'B'}]
         doc['connections'] = [e for e in doc['connections'] if e['fromId'] not in {'in', 'callA', 'Bin'}]
         doc['connections'] += [edge('in', 'loop'), edge('loop', 'callA', 'loop-out'), edge('callA', 'print'),
                                edge('print', 'loop', into='loop-in'), edge('loop', 'out'),
-                               edge('in', 'loop', 'workflow:items', 'list-in', 'list-string'),
-                               edge('loop', 'callA', 'item-out', 'function:text', 'string'),
-                               edge('callA', 'print', 'function:text', 'content-in', 'string'),
-                               edge('in', 'out', 'workflow:text', 'workflow:text', 'string'),
-                               edge('Bin', 'branch'), edge('Bin', 'branch', 'function:text', 'content-in', 'string'),
+                               edge('in', 'loop', 'workflow:items', 'list-in', 'List<String>'),
+                               edge('loop', 'callA', 'item-out', 'function:text', 'String'),
+                               edge('callA', 'print', 'function:text', 'content-in', 'String'),
+                               edge('in', 'out', 'workflow:text', 'workflow:text', 'String'),
+                               edge('Bin', 'branch'), edge('Bin', 'branch', 'function:text', 'content-in', 'String'),
                                edge('branch', 'Bout', 'one'), edge('branch', 'Bsecond', 'branch$others'),
-                               edge('Bin', 'Bout', 'function:text', 'function:text', 'string'),
-                               edge('Bin', 'Bsecond', 'function:text', 'function:text', 'string')]
+                               edge('Bin', 'Bout', 'function:text', 'function:text', 'String'),
+                               edge('Bin', 'Bsecond', 'function:text', 'function:text', 'String')]
         process = self.start(doc, inputs={'text': 'parent unchanged', 'items': ['one', 'two']})
         self.drain()
         final = main.read_process(process['process_id']).to_record()
@@ -315,9 +315,9 @@ class FunctionProcessTest(unittest.TestCase):
         for caller, output in [('callB', 'Aout'), ('callA', 'out')]:
             create, write, read = (caller + suffix for suffix in ('_create', '_write', '_read'))
             doc['nodes'] += [
-                {'id': create, 'type': 'context_create', 'arguments': {'value_type': 'string'}},
-                {'id': write, 'type': 'context_write', 'arguments': {'value_type': 'string'}},
-                {'id': read, 'type': 'context_read', 'arguments': {'value_type': 'string'}},
+                {'id': create, 'type': 'context_create', 'arguments': {'value_type': 'String'}},
+                {'id': write, 'type': 'context_write', 'arguments': {'value_type': 'String'}},
+                {'id': read, 'type': 'context_read', 'arguments': {'value_type': 'String'}},
             ]
             for connection in doc['connections']:
                 if connection['fromId'] != caller or connection['toId'] != output:
@@ -328,10 +328,10 @@ class FunctionProcessTest(unittest.TestCase):
                     connection.update(fromId=read, fromPortId='value-out')
             doc['connections'] += [
                 edge(create, write), edge(write, read), edge(read, output),
-                edge(caller, create, 'function:text', 'initial-value', 'string'),
-                edge(caller, write, 'function:text', 'value-in', 'string'),
-                edge(create, write, 'context-id', 'context-id', 'string'),
-                edge(create, read, 'context-id', 'context-id', 'string'),
+                edge(caller, create, 'function:text', 'initial-value', 'String'),
+                edge(caller, write, 'function:text', 'value-in', 'String'),
+                edge(create, write, 'context-id', 'context-id', 'String'),
+                edge(create, read, 'context-id', 'context-id', 'String'),
             ]
         if pause == 'subprocess':
             self.documents['child.flow'] = support.document('child', wait=True)

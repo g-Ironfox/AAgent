@@ -9,15 +9,15 @@ import { compileLifecycles } from './static/workflow/domain/lifecycle.js';
 import { bindStructureInspector } from './static/workflow/inspector/structure.js';
 
 const control = (fromId, toId, fromPortId = 'control-out', toPortId = 'control-in') => ({ id: `${fromId}-${fromPortId}`, fromId, fromPortId, toId, toPortId, type: 'control' });
-const data = (fromId, toId, fromPortId, toPortId, type = 'content') => ({ id: `${fromId}-${toId}-${fromPortId}`, fromId, fromPortId, toId, toPortId, type });
-const task = { id: 'task', name: 'Task', color: '#123456', list_color: '#654321', fields: [{ name: 'name', type: 'content', required: true }] };
-function fixture(valueType = 'list-content', fixed = false) {
-  const itemType = valueType.slice(5);
+const data = (fromId, toId, fromPortId, toPortId, type = 'String') => ({ id: `${fromId}-${toId}-${fromPortId}`, fromId, fromPortId, toId, toPortId, type });
+const task = { id: 'task', name: 'Task', color: '#123456', list_color: '#654321', fields: [{ name: 'name', type: 'String', required: true }] };
+function fixture(valueType = 'List<String>', fixed = false) {
+  const itemType = valueType.startsWith('list-struct:') ? valueType.slice(5) : valueType.slice(5, -1);
   return {
-    schema_version: '2.0', name: 'while_pop', input_ports: [{ name: 'context_id', type: 'content' }], output_ports: [],
+    schema_version: '2.0', name: 'while_pop', input_ports: [{ name: 'context_id', type: 'String' }], output_ports: [],
     metadata: { structs: [task], tools: [] },
     nodes: [
-      { id: 'input', type: 'input', workflowPorts: [{ id: 'workflow:context_id', name: 'context_id', type: 'content' }] },
+      { id: 'input', type: 'input', workflowPorts: [{ id: 'workflow:context_id', name: 'context_id', type: 'String' }] },
       { id: 'pop', type: 'while_pop', arguments: { value_type: valueType, ...(fixed ? { context_id_source: 'fixed', context_id: 'queue', position: 'start' } : {}) } },
       { id: 'body', type: 'context_write', arguments: { value_type: itemType, context_id_source: 'fixed', context_id: 'result' } },
       { id: 'output', type: 'output', workflowPorts: [] },
@@ -29,17 +29,17 @@ function fixture(valueType = 'list-content', fixed = false) {
 
 test('while_pop defaults to a context ID input and tail pop with foreach controls', () => {
   const node = createNode('while_pop', []);
-  assert.equal(node.value_type, 'list-content');
+  assert.equal(node.value_type, 'List<String>');
   assert.equal(node.position, 'end');
   assert.equal(node.context_id_source, 'port');
   const ports = portsForNode(node);
   assert.deepEqual(ports.map((port) => port.id), ['control-in', 'loop-in', 'context-id', 'control-out', 'loop-out', 'item-out']);
-  assert.equal(ports.find((port) => port.id === 'context-id').type, 'content');
-  assert.equal(ports.find((port) => port.id === 'item-out').type, 'content');
+  assert.equal(ports.find((port) => port.id === 'context-id').type, 'String');
+  assert.equal(ports.find((port) => port.id === 'item-out').type, 'String');
 });
 
 test('typed list configuration determines the item output and Struct color', () => {
-  for (const [value_type, output] of [['list-content', 'content'], ['list-message', 'message'], ['list-struct:task', 'struct:task']]) {
+  for (const [value_type, output] of [['List<String>', 'String'], ['List<Int>', 'Int'], ['list-struct:task', 'struct:task']]) {
     const node = { id: 'pop', type: 'while_pop', value_type };
     setNodeStructs([node], [task]);
     const item = portsForNode(node).find((port) => port.id === 'item-out');
@@ -51,7 +51,7 @@ test('typed list configuration determines the item output and Struct color', () 
 
 test('while_pop round-trips all list types and ID modes through the runtime backend', () => {
   const workflows = [];
-  for (const kind of ['list-content', 'list-message', 'list-struct:task']) {
+  for (const kind of ['List<String>', 'List<Int>', 'list-struct:task']) {
     for (const fixed of [false, true]) {
       assert.equal(loadSnapshot(fixture(kind, fixed)), true);
       const saved = workflowSnapshot();
@@ -77,7 +77,7 @@ test('while_pop only accepts context IDs and keeps popped items within the loop'
   assert.equal(loadSnapshot(fixture()), true);
   const idEdge = state.connections.find((edge) => edge.toPortId === 'context-id');
   assert.equal(isValidConnection(idEdge, state.nodes), true);
-  assert.equal(isValidConnection({ ...idEdge, type: 'list-content' }, state.nodes), false);
+  assert.equal(isValidConnection({ ...idEdge, type: 'List<String>' }, state.nodes), false);
   const compiled = compileLifecycles(state);
   assert.deepEqual(compiled.errors, []);
   assert.equal(compiled.outputScopes.get('pop')['item-out'], compiled.nodeScopes.get('body'));
@@ -92,7 +92,7 @@ test('while_pop rejects scalar or unknown Struct contexts when loading', () => {
   for (const valueType of ['content', 'map-content', 'struct:task', 'list-struct:missing']) {
     assert.equal(loadSnapshot(fixture(valueType)), false, valueType);
   }
-  const missing = fixture('list-content', true);
+  const missing = fixture('List<String>', true);
   delete missing.nodes[1].arguments.context_id;
   assert.equal(loadSnapshot(missing), false);
 });
@@ -106,13 +106,13 @@ test('while_pop inspector offers only lists and reconciles type and ID source ch
     option.remove = () => { this.options = this.options.filter((item) => item !== option); };
   } };
   globalThis.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
-  for (const type of ['list-content', 'list-message']) typeField.add(new Option(type, type));
+  for (const type of ['List<String>', 'List<Int>']) typeField.add(new Option(type, type));
   const source = field(); const id = field(); const idContainer = field();
   const fields = { '[data-field="value_type"]': typeField, '[data-field="context_id_source"]': source, '[data-field="context_id"]': id, '[data-context-id-field]': idContainer };
   let changes = 0;
   const context = { elements: { inspectorContent: { querySelector: (selector) => fields[selector] } }, markChanged() { changes += 1; }, editor: { renderNodes() {} }, renderInspector() {} };
   bindStructureInspector(node, context);
-  assert.deepEqual(typeField.options.map((option) => option.value), ['list-content', 'list-message', 'list-struct:task']);
+  assert.deepEqual(typeField.options.map((option) => option.value), ['List<String>', 'List<Int>', 'list-struct:task']);
   assert.equal(idContainer.hidden, true);
   typeField.value = 'list-struct:task';
   typeField.handlers.change();

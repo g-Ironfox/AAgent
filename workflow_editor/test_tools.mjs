@@ -9,7 +9,7 @@ import { toolPreview } from './static/workflow/inspector/tool-definition.js';
 import { applyToolDeclaration, toolFromSchema } from './static/workflow/domain/tool-contract.js';
 import { createIntegrationInspector } from './static/workflow/inspector/integrations.js';
 
-const port = (name, type = 'content') => ({ name, type });
+const port = (name, type = 'String') => ({ name, type });
 
 test('construct_tool emits one content Tool JSON and exposes fixed/port controls', () => {
   const node = createNode('construct_tool', []);
@@ -19,12 +19,12 @@ test('construct_tool emits one content Tool JSON and exposes fixed/port controls
     name: 'my_tool', description: '', parameters: { type: 'object', properties: {} },
   } }, null, 2));
   assert.deepEqual(portsForNode(node).map(({ id, type }) => [id, type]), [
-    ['control-in', 'control'], ['control-out', 'control'], ['tool-out', 'content'],
+    ['control-in', 'control'], ['control-out', 'control'], ['tool-out', 'String'],
   ]);
   node.required_source = 'port';
-  assert.equal(portsForNode(node).find((item) => item.id === 'required-in').type, 'list-content');
+  assert.equal(portsForNode(node).find((item) => item.id === 'required-in').type, 'List<String>');
   node.schema_source = 'port';
-  assert.equal(portsForNode(node).find((item) => item.id === 'schema-in').type, 'content');
+  assert.equal(portsForNode(node).find((item) => item.id === 'schema-in').type, 'String');
 });
 
 test('construct_tool preview reports invalid schemas and preserves inherited required fields', () => {
@@ -37,18 +37,18 @@ test('construct_tool preview reports invalid schemas and preserves inherited req
   assert.throws(() => toolPreview(node), SyntaxError);
 });
 
-test('LLM tool-call mode exposes a list-content available-tools input', () => {
+test('LLM tool-call mode exposes a List<String> available-tools input', () => {
   const disabled = portsForNode({ id: 'llm-off', type: 'llm', tool_calls: false });
   assert.equal(disabled.some((item) => item.id === 'available-tools-in'), false);
   const enabled = portsForNode({ id: 'llm-on', type: 'llm', tool_calls: true });
   const availableToolsPort = enabled.find((item) => item.id === 'available-tools-in');
   assert.equal(availableToolsPort.direction, 'input');
-  assert.equal(availableToolsPort.type, 'list-content');
+  assert.equal(availableToolsPort.type, 'List<String>');
   assert.equal(availableToolsPort.multiple, false);
   assert.match(availableToolsPort.title, /metadata\.tools/);
   const definitions = portsForNode({ id: 'llm-json', type: 'llm', tool_calls: true, tools_source: 'definitions' });
   assert.equal(definitions.some((item) => item.id === 'available-tools-in'), false);
-  assert.equal(definitions.find((item) => item.id === 'tools-in').type, 'list-content');
+  assert.equal(definitions.find((item) => item.id === 'tools-in').type, 'List<String>');
 });
 function fixture(kind, mode = 'sync') {
   const outputs = [port(kind === 'local' ? 'output' : 'result')];
@@ -69,14 +69,14 @@ function fixture(kind, mode = 'sync') {
     connections: [
       { id: 'c1', fromId: 'input', fromPortId: 'control-out', toId: 'tool', toPortId: 'control-in', type: 'control' },
       { id: 'c2', fromId: 'tool', fromPortId: 'control-out', toId: 'output', toPortId: 'control-in', type: 'control' },
-      { id: 'd1', fromId: 'input', fromPortId: 'workflow:text', toId: 'tool', toPortId: 'value', type: 'content' },
-      { id: 'd2', fromId: 'tool', fromPortId: output, toId: 'output', toPortId: 'workflow:result', type: 'content' },
+      { id: 'd1', fromId: 'input', fromPortId: 'workflow:text', toId: 'tool', toPortId: 'value', type: 'String' },
+      { id: 'd2', fromId: 'tool', fromPortId: output, toId: 'output', toPortId: 'workflow:result', type: 'String' },
     ],
   };
 }
 
 function verifyBackends(workflows) {
-  const script = "import json, sys, types\nfrom unittest.mock import Mock, patch\nsys.path.insert(0, sys.argv[1])\nfrom workflow_validator import validate_workflow\nfor workflow in json.load(sys.stdin):\n    validate_workflow(workflow)\n    if sys.argv[1] != 'agent_runtime': continue\n    from workflow_parser import parse_workflow\n    from workflow_nodes import propagate_workflow_output\n    from test_support import run_scheduled_workflow\n    graph = parse_workflow(workflow)\n    declaration = workflow['metadata']['tools'][0]\n    assert graph[1]['_tool_kind'] == declaration['kind']\n    propagate_workflow_output(graph, graph[0], 'workflow:text', 'hello')\n    fake = types.ModuleType('tools.tool')\n    fake.execute_tool = Mock(return_value=({'message': 'hello'} if declaration['output_ports'] == [{'name': 'output', 'type': 'content'}] else {port['name']: ({'key': 'value'} if port['type'] == 'map-content' else 'hello') for port in declaration['output_ports']}))\n    async_mode = workflow['nodes'][1]['type'] == 'remote_async_tool'\n    with patch.dict(sys.modules, {'tools.tool': fake}), patch('tool_server_client.call_remote_tool', return_value='task-1' if async_mode else 'hello') as remote:\n        result = run_scheduled_workflow(graph, 0)\n    if declaration['kind'] == 'local':\n        fake.execute_tool.assert_called_once_with('tool', 'echo', {'value': 'hello'}, preserve_result=True)\n        remote.assert_not_called()\n        assert result == {'result': 'hello' if declaration['output_ports'] != [{'name': 'output', 'type': 'content'}] else '{\"message\": \"hello\"}'}\n    else:\n        args = workflow['nodes'][1]['arguments']\n        remote.assert_called_once_with('echo', {'value': 'hello'}, 'async' if async_mode else 'wait', args['timeout_ms'], args['callback'] if async_mode else None)\n        assert result == {'result': 'task-1' if async_mode else 'hello'}\n";
+  const script = "import json, sys, types\nfrom unittest.mock import Mock, patch\nsys.path.insert(0, sys.argv[1])\nfrom workflow_validator import validate_workflow\nfor workflow in json.load(sys.stdin):\n    validate_workflow(workflow)\n    if sys.argv[1] != 'agent_runtime': continue\n    from workflow_parser import parse_workflow\n    from workflow_nodes import propagate_workflow_output\n    from test_support import run_scheduled_workflow\n    graph = parse_workflow(workflow)\n    declaration = workflow['metadata']['tools'][0]\n    assert graph[1]['_tool_kind'] == declaration['kind']\n    propagate_workflow_output(graph, graph[0], 'workflow:text', 'hello')\n    fake = types.ModuleType('tools.tool')\n    fake.execute_tool = Mock(return_value=({'message': 'hello'} if declaration['output_ports'] == [{'name': 'output', 'type': 'String'}] else {port['name']: ({'key': 'value'} if port['type'] == 'Map<String>' else 'hello') for port in declaration['output_ports']}))\n    async_mode = workflow['nodes'][1]['type'] == 'remote_async_tool'\n    with patch.dict(sys.modules, {'tools.tool': fake}), patch('tool_server_client.call_remote_tool', return_value='task-1' if async_mode else 'hello') as remote:\n        result = run_scheduled_workflow(graph, 0)\n    if declaration['kind'] == 'local':\n        fake.execute_tool.assert_called_once_with('tool', 'echo', {'value': 'hello'}, preserve_result=True)\n        remote.assert_not_called()\n        assert result == {'result': 'hello' if declaration['output_ports'] != [{'name': 'output', 'type': 'String'}] else '{\"message\": \"hello\"}'}\n    else:\n        args = workflow['nodes'][1]['arguments']\n        remote.assert_called_once_with('echo', {'value': 'hello'}, 'async' if async_mode else 'wait', args['timeout_ms'], args['callback'] if async_mode else None)\n        assert result == {'result': 'task-1' if async_mode else 'hello'}\n";
   const backend = 'agent_runtime';
   const result = spawnSync(process.env.PYTHON || 'python', ['-c', script, backend], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), input: JSON.stringify(workflows), encoding: 'utf8', timeout: 30000,
@@ -106,7 +106,7 @@ test('sync Tool and remote async Tool round-trip through the runtime backend', (
 
 test('local Tool keeps each declared result as an independent output port', () => {
   const workflow = fixture('local');
-  const outputs = [port('answer'), port('details', 'map-content')];
+  const outputs = [port('answer'), port('details', 'Map<String>')];
   workflow.metadata.tools[0].output_ports = outputs;
   workflow.nodes[1].arguments.outputs = outputs;
   workflow.connections.find((connection) => connection.id === 'd2').fromPortId = 'answer';
@@ -145,15 +145,15 @@ test('legacy tool nodes migrate without losing connections or async callbacks', 
 });
 
 test('tool schema conversion preserves remote types and the local output contract', () => {
-  const schema = { name: 'echo', inputSchema: { properties: { value: { type: 'array' } } }, outputSchema: { 'x-workflow-port-type': 'map-content', type: 'object' } };
-  assert.deepEqual(toolFromSchema(schema, 'remote').input_ports, [port('value', 'list-content')]);
-  assert.deepEqual(toolFromSchema(schema, 'remote').output_ports, [port('result', 'map-content')]);
+  const schema = { name: 'echo', inputSchema: { properties: { value: { type: 'array' } } }, outputSchema: { 'x-workflow-port-type': 'Map<String>', type: 'object' } };
+  assert.deepEqual(toolFromSchema(schema, 'remote').input_ports, [port('value', 'List<String>')]);
+  assert.deepEqual(toolFromSchema(schema, 'remote').output_ports, [port('result', 'Map<String>')]);
   assert.deepEqual(toolFromSchema(schema, 'local').input_ports, [port('value')]);
   assert.deepEqual(toolFromSchema({ ...schema, outputSchema: null }, 'local').output_ports, [port('output')]);
   const localSchema = { ...schema, outputSchema: { type: 'object', properties: {
-    answer: { type: 'string' }, details: { type: 'object', 'x-workflow-port-type': 'map-content' },
+    answer: { type: 'string' }, details: { type: 'object', 'x-workflow-port-type': 'Map<String>' },
   } } };
-  assert.deepEqual(toolFromSchema(localSchema, 'local').output_ports, [port('answer'), port('details', 'map-content')]);
+  assert.deepEqual(toolFromSchema(localSchema, 'local').output_ports, [port('answer'), port('details', 'Map<String>')]);
 });
 
 test('switching an async remote node to local resets mode, timeout and callback', () => {
@@ -229,10 +229,10 @@ test('an unbound Tool can be created and saved as an editor draft', () => {
   const jsonTool = addNode('json_tool');
   assert.equal(jsonTool.type, 'json_tool');
   assert.deepEqual(portsForNode(jsonTool).filter((item) => item.type !== 'control').map(({ id, direction, type }) => ({ id, direction, type })), [
-    { id: 'tool-name', direction: 'input', type: 'content' },
-    { id: 'arguments-json', direction: 'input', type: 'content' },
-    { id: 'result-json', direction: 'output', type: 'content' },
-    { id: 'error-json', direction: 'output', type: 'content' },
+    { id: 'tool-name', direction: 'input', type: 'String' },
+    { id: 'arguments-json', direction: 'input', type: 'String' },
+    { id: 'result-json', direction: 'output', type: 'String' },
+    { id: 'error-json', direction: 'output', type: 'String' },
   ]);
   assert.equal(addNode('remote_async_tool').type, 'remote_async_tool');
   assert.equal(loadSnapshot(workflowSnapshot()), true);

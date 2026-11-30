@@ -20,6 +20,7 @@ from workflow_contract import (
     connection_validation_error,
     control_ports_for_node,
     is_number_value,
+    list_item_type,
     node_argument,
 )
 from workflow_parser import WORKFLOW_SCHEMA_VERSION
@@ -561,7 +562,8 @@ def _validate_node(node: Any, index: int, structs: dict[str, Any] | None = None)
         _validate_construct_list(node, structs)
     elif node_type in {"list_length", "list_get", "list_slice"}:
         value_type = node_argument(node, "value_type")
-        if not isinstance(value_type, str) or not value_type.startswith("list-") or not _valid_item_type(value_type[5:], structs):
+        item_type = list_item_type(value_type)
+        if item_type is None or not _valid_item_type(item_type, structs):
             raise WorkflowValidationError(f"{node_type} value_type must be a supported list type")
         if node_type == "list_slice":
             for name in ("start", "stop", "step"):
@@ -569,7 +571,7 @@ def _validate_node(node: Any, index: int, structs: dict[str, Any] | None = None)
                     raise WorkflowValidationError(f"list_slice {name}_source must be 'fixed' or 'port'")
                 value = node_argument(node, name)
                 if value is not None:
-                    if not is_number_value(value) or (isinstance(value, float) and not value.is_integer()):
+                    if not is_number_value(value):
                         raise WorkflowValidationError(f"list_slice {name} must be an integer or null")
                     if name == "step" and value == 0:
                         raise WorkflowValidationError("list_slice step cannot be zero")
@@ -579,12 +581,12 @@ def _validate_node(node: Any, index: int, structs: dict[str, Any] | None = None)
                 raise WorkflowValidationError("list_get index_source must be 'fixed' or 'port'")
             index = node_argument(node, "index")
             if source == "fixed" or "index" in node.get("arguments", {}):
-                if not is_number_value(index) or (isinstance(index, float) and not index.is_integer()):
+                if not is_number_value(index):
                     raise WorkflowValidationError("list_get index must be an integer")
     elif node_type == "list_append":
         if not _valid_item_type(node_argument(node, "item_type"), structs):
             raise WorkflowValidationError(
-                "list_append node item_type must be 'string', 'int' or a declared Struct"
+                "list_append node item_type must be 'String', 'Int' or a declared Struct"
             )
         if node_argument(node, "position") not in {"start", "end"}:
             raise WorkflowValidationError(
@@ -593,7 +595,7 @@ def _validate_node(node: Any, index: int, structs: dict[str, Any] | None = None)
     elif node_type == "foreach":
         if not _valid_item_type(node_argument(node, "item_type"), structs):
             raise WorkflowValidationError(
-                "foreach node item_type must be 'string', 'int' or a declared Struct"
+                "foreach node item_type must be 'String', 'Int' or a declared Struct"
             )
     elif node_type in {"context_create", "context_read", "context_write", "while_pop"}:
         value_type = node_argument(node, "value_type")
@@ -603,7 +605,8 @@ def _validate_node(node: Any, index: int, structs: dict[str, Any] | None = None)
                 "context node value_type must be a supported data type"
             )
         if node_type == "while_pop":
-            if not isinstance(value_type, str) or not value_type.startswith("list-") or not _valid_item_type(value_type[5:], structs):
+            item_type = list_item_type(value_type)
+            if item_type is None or not _valid_item_type(item_type, structs):
                 raise WorkflowValidationError("while_pop value_type must be a supported list type")
             if node_argument(node, "position", "end") not in {"start", "end"}:
                 raise WorkflowValidationError("while_pop position must be 'start' or 'end'")
@@ -795,7 +798,7 @@ def _validate_tool_metadata(workflow: dict[str, Any]) -> dict[str, dict[str, Any
             if any(port["name"] in {"control-in", "control-out"} for port in declaration[field]):
                 raise WorkflowValidationError("Tool ports cannot use reserved control port names")
         if declaration["kind"] == "local":
-            if any(port["type"] not in {"string", "int"} for port in declaration["input_ports"]):
+            if any(port["type"] not in {"String", "Int"} for port in declaration["input_ports"]):
                 raise WorkflowValidationError("local tool inputs must use content or number")
         tools[name] = declaration
     return tools
@@ -983,7 +986,7 @@ def _valid_local_type(value_type: Any, structs: dict[str, Any]) -> bool:
 
 
 def _valid_item_type(value_type: Any, structs: dict[str, Any]) -> bool:
-    return value_type in ("string", "int") or (
+    return value_type in ("String", "Int") or (
         isinstance(value_type, str) and value_type.startswith("struct:") and _valid_local_type(value_type, structs)
     )
 
@@ -993,7 +996,7 @@ def _validate_construct_list(node: dict[str, Any], structs: dict[str, Any] | Non
     item_type = node_argument(node, "item_type")
     if not _valid_item_type(item_type, structs):
         raise WorkflowValidationError(
-            "construct_list node item_type must be 'string', 'int' or a declared Struct"
+            "construct_list node item_type must be 'String', 'Int' or a declared Struct"
         )
     initial_value_count = node_argument(node, "initial_value_count")
     if (

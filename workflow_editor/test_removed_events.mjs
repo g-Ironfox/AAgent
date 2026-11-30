@@ -9,15 +9,15 @@ import { DATA_TYPES } from './static/workflow/domain/node-contract.js';
 function fixture() {
   return {
     schema_version: '2.0', name: 'typed-process', metadata: { structs: [], tools: [] },
-    input_ports: [{ name: 'origin', type: 'string' }],
-    output_ports: [{ name: 'result', type: 'string' }],
+    input_ports: [{ name: 'origin', type: 'String' }],
+    output_ports: [{ name: 'result', type: 'String' }],
     nodes: [
-      { id: 'input', type: 'input', workflowPorts: [{ id: 'workflow:origin', name: 'origin', type: 'string' }] },
-      { id: 'output', type: 'output', workflowPorts: [{ id: 'workflow:result', name: 'result', type: 'string' }] },
+      { id: 'input', type: 'input', workflowPorts: [{ id: 'workflow:origin', name: 'origin', type: 'String' }] },
+      { id: 'output', type: 'output', workflowPorts: [{ id: 'workflow:result', name: 'result', type: 'String' }] },
     ],
     connections: [
       { id: 'control', fromId: 'input', fromPortId: 'control-out', toId: 'output', toPortId: 'control-in', type: 'control' },
-      { id: 'value', fromId: 'input', fromPortId: 'workflow:origin', toId: 'output', toPortId: 'workflow:result', type: 'string' },
+      { id: 'value', fromId: 'input', fromPortId: 'workflow:origin', toId: 'output', toPortId: 'workflow:result', type: 'String' },
     ],
   };
 }
