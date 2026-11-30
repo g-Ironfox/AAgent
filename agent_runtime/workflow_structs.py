@@ -109,16 +109,17 @@ def validate_value(value_type: str, value: Any, definitions: dict[str, Any], pat
 
 
 def _builtin(t: str, v: Any) -> bool:
-    if t == "number": return is_number_value(v)
-    if t == "content": return isinstance(v, str)
-    if t == "list-content": return isinstance(v, list) and all(isinstance(x, str) for x in v)
-    if t == "map-content": return isinstance(v, dict) and all(isinstance(k, str) and bool(k) and isinstance(x, str) for k, x in v.items())
+    if t == "Int": return is_number_value(v)
+    if t == "String": return isinstance(v, str)
+    if t == "List<String>": return isinstance(v, list) and all(isinstance(x, str) for x in v)
+    if t == "List<Int>": return isinstance(v, list) and all(is_number_value(x) for x in v)
+    if t == "Map<String>": return isinstance(v, dict) and all(isinstance(k, str) and bool(k) and isinstance(x, str) for k, x in v.items())
     return False
 
 
 def _actual(v: Any) -> str:
     if isinstance(v, bool): return "boolean"
-    if isinstance(v, (int, float)): return "number"
+    if isinstance(v, (int, float)): return "int"
     if isinstance(v, dict): return "object"
     if isinstance(v, list): return "array"
     return type(v).__name__

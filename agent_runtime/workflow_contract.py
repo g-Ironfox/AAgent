@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 
 DATA_CONNECTION_TYPES = {
-    "content",
-    "number",
-    "list-content",
-    "map-content",
+    "String",
+    "Int",
+    "List<String>",
+    "List<Int>",
+    "Map<String>",
 }
 SUPPORTED_NODE_TYPES = {
     "input",
@@ -49,9 +49,6 @@ SUPPORTED_NODE_TYPES = {
     "context_create",
     "context_read",
     "context_write",
-    "session_create",
-    "session_read",
-    "session_write",
     "spawn_and_wait_subprocess",
 }
 
@@ -100,19 +97,14 @@ NODE_ARGUMENT_FIELDS_BY_TYPE = {
     "context_create": {"value_type", "context_id"},
     "context_read": {"value_type", "context_id_source", "context_id"},
     "context_write": {"value_type", "context_id_source", "context_id"},
-    "session_create": {"value_type"},
-    "session_read": {"value_type"},
-    "session_write": {"value_type"},
     "spawn_and_wait_subprocess": set(),
 }
 NODE_ARGUMENT_FIELDS = set().union(*NODE_ARGUMENT_FIELDS_BY_TYPE.values())
 
 
 def is_number_value(value: Any) -> bool:
-    """Accept JSON integers and finite floats, excluding booleans."""
-    return (isinstance(value, int) and not isinstance(value, bool)) or (
-        isinstance(value, float) and math.isfinite(value)
-    )
+    """Accept JSON integers, excluding booleans."""
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def node_arguments(node: dict[str, Any]) -> dict[str, Any]:
@@ -125,7 +117,21 @@ def node_argument(node: dict[str, Any], name: str, default: Any = None) -> Any:
 
 
 def list_type_for_item(item_type: Any) -> str:
+    if item_type == "String":
+        return "List<String>"
+    if item_type == "Int":
+        return "List<Int>"
     return f"list-{item_type}"
+
+
+def list_item_type(value_type: Any) -> str | None:
+    if value_type == "List<String>":
+        return "String"
+    if value_type == "List<Int>":
+        return "Int"
+    if isinstance(value_type, str) and value_type.startswith("list-struct:"):
+        return value_type[len("list-"):]
+    return None
 
 
 def tool_parameter_names(node: dict[str, Any]) -> list[str]:
@@ -137,9 +143,9 @@ def tool_parameter_names(node: dict[str, Any]) -> list[str]:
 
 def tool_parameter_type(node: dict[str, Any], name: str) -> str | None:
     if node.get("type") == "json_tool":
-        return "content" if name in {"tool-name", "arguments-json"} else None
+        return "String" if name in {"tool-name", "arguments-json"} else None
     if node.get("type") == "local_tool":
-        return "content" if name in tool_parameter_names(node) else None
+        return "String" if name in tool_parameter_names(node) else None
     if node.get("type") in {"remote_sync_tool", "remote_async_tool", "tool"}:
         return next(
             (parameter["type"] for parameter in node_argument(node, "parameters", []) if parameter["name"] == name),
@@ -150,21 +156,21 @@ def tool_parameter_type(node: dict[str, Any], name: str) -> str | None:
 
 def tool_output_type(node: dict[str, Any], name: str) -> str | None:
     if node.get("type") == "json_tool":
-        return "content" if name in {"result-json", "error-json"} else None
+        return "String" if name in {"result-json", "error-json"} else None
     if node.get("type") == "tool":
         return next(
             (output["type"] for output in node_argument(node, "outputs", []) if output["name"] == name),
             None,
         )
     if node.get("type") == "local_tool":
-        return "content" if name == "output" else None
+        return "String" if name == "output" else None
     if node.get("type") == "remote_sync_tool":
         return next(
             (output["type"] for output in node_argument(node, "outputs", []) if output["name"] == name),
             None,
         )
     if node.get("type") == "remote_async_tool" and name == "task_id":
-        return "content"
+        return "String"
     return None
 
 
@@ -292,15 +298,14 @@ def data_ports_for_node(
         }
     if node_type == "remote_async_tool":
         return declared_inputs | set(tool_parameter_names(node)), {"task_id"}
-    if node_type in {"context_create", "session_create"}:
-        return {"initial-value"}, {"context-id" if node_type == "context_create" else "session-id"}
-    if node_type in {"context_read", "session_read"}:
-        input_ports = {"context-id"} if node_type == "context_read" and node_argument(node, "context_id_source", "port") == "port" else ({"session-id"} if node_type == "session_read" else set())
+    if node_type == "context_create":
+        return {"initial-value"}, {"context-id"}
+    if node_type == "context_read":
+        input_ports = {"context-id"} if node_argument(node, "context_id_source", "port") == "port" else set()
         return input_ports, {"value-out"}
-    if node_type in {"context_write", "session_write"}:
-        id_port = "context-id" if node_type == "context_write" else "session-id"
-        id_inputs = {id_port} if node_type == "session_write" or node_argument(node, "context_id_source", "port") == "port" else set()
-        return id_inputs | {"value-in"}, {id_port, "value-out"}
+    if node_type == "context_write":
+        id_inputs = {"context-id"} if node_argument(node, "context_id_source", "port") == "port" else set()
+        return id_inputs | {"value-in"}, {"context-id", "value-out"}
     if node_type == "spawn_and_wait_subprocess":
         return {"workflow-file", "arguments-json"}, {"result-json", "error-json"}
     return declared_inputs, set()
@@ -315,9 +320,9 @@ def data_type_for_port(
         return next((port["type"] for port in node.get("function_ports", []) if f"function:{port['name']}" == port_id), None)
     value_type = node_argument(node, "value_type")
     if kind == "construct_message":
-        return "list-content" if port_id == "tool-calls-in" else "content"
+        return "List<String>" if port_id == "tool-calls-in" else "String"
     if kind == "construct_tool":
-        return "list-content" if port_id == "required-in" else "content"
+        return "List<String>" if port_id == "required-in" else "String"
     if kind == "construct_struct":
         sid = node_argument(node, "struct_id")
         if port_id == "struct-out": return f"struct:{sid}"
@@ -332,39 +337,39 @@ def data_type_for_port(
         if port_id in {"struct-in", "struct-out"}: return f"struct:{sid}"
         return next((f["type"] for f in definitions.get(sid, {}).get("fields", []) if f["name"] == port_id), None)
     if kind == "struct_to_json":
-        return value_type if port_id == "value-in" else ("content" if port_id == "content-out" else None)
+        return value_type if port_id == "value-in" else ("String" if port_id == "content-out" else None)
     if kind == "json_to_struct":
-        return "content" if port_id == "content-in" else (value_type if port_id == "value-out" else None)
+        return "String" if port_id == "content-in" else (value_type if port_id == "value-out" else None)
     if kind == "number_to_content":
-        return {"number-in": "number", "content-out": "content"}.get(port_id)
+        return {"number-in": "Int", "content-out": "String"}.get(port_id)
     if kind == "read_terminal_queue":
-        return "list-content" if port_id == "list-out" else None
+        return "List<String>" if port_id == "list-out" else None
     if kind == "construct_list":
-        return f"list-{node_argument(node, 'item_type')}" if port_id == "list-out" else node_argument(node, "item_type")
+        return list_type_for_item(node_argument(node, "item_type")) if port_id == "list-out" else node_argument(node, "item_type")
     if kind == "list_get":
         if port_id == "list-in": return value_type
-        if port_id == "index-in": return "number" if node_argument(node, "index_source", "port") != "fixed" else None
-        if port_id == "item-out": return value_type.removeprefix("list-")
+        if port_id == "index-in": return "Int" if node_argument(node, "index_source", "port") != "fixed" else None
+        if port_id == "item-out": return list_item_type(value_type)
         return None
     if kind == "list_length":
-        return value_type if port_id == "list-in" else ("number" if port_id == "length-out" else None)
+        return value_type if port_id == "list-in" else ("Int" if port_id == "length-out" else None)
     if kind == "list_slice":
         if port_id in {"list-in", "list-out"}: return value_type
         for name in ("start", "stop", "step"):
             if port_id == f"{name}-in" and node_argument(node, f"{name}_source", "port") != "fixed":
-                return "number"
+                return "Int"
         return None
     if kind == "list_append":
-        if port_id in {"list-in", "list-out"}: return f"list-{node_argument(node, 'item_type')}"
+        if port_id in {"list-in", "list-out"}: return list_type_for_item(node_argument(node, "item_type"))
         return node_argument(node, "item_type") if port_id == "item-in" else None
     if kind == "foreach":
-        return f"list-{node_argument(node, 'item_type')}" if port_id == "list-in" else (node_argument(node, "item_type") if port_id == "item-out" else None)
+        return list_type_for_item(node_argument(node, "item_type")) if port_id == "list-in" else (node_argument(node, "item_type") if port_id == "item-out" else None)
     if kind == "while_pop":
-        if port_id == "context-id": return "content"
-        if port_id == "item-out": return value_type.removeprefix("list-")
+        if port_id == "context-id": return "String"
+        if port_id == "item-out": return list_item_type(value_type)
     if kind in {"context_create", "context_read", "context_write"}:
         if port_id in {"initial-value", "value-in", "value-out"}: return value_type
-        if port_id == "context-id": return "content"
+        if port_id == "context-id": return "String"
     return None
 
 
@@ -442,45 +447,45 @@ def connection_validation_error(
             target_port = next(port for port in boundary_ports(output_ports) if port["id"] == to_port)
             if connection_type != target_port["type"]:
                 return f"workflow output port {to_port} requires {target_port['type']} data"
-        if (source_node["type"] == "spawn_and_wait_subprocess" or target_node["type"] == "spawn_and_wait_subprocess") and connection_type != "content":
-            return "subprocess JSON ports require content data"
+        if (source_node["type"] == "spawn_and_wait_subprocess" or target_node["type"] == "spawn_and_wait_subprocess") and connection_type != "String":
+            return "subprocess JSON ports require String data"
         if target_node["type"] in {"tool", "local_tool", "remote_sync_tool", "remote_async_tool", "json_tool"} and connection_type != tool_parameter_type(target_node, to_port):
             return f"tool input {to_port} requires {tool_parameter_type(target_node, to_port)} data"
         if source_node["type"] in {"tool", "local_tool", "remote_sync_tool", "remote_async_tool", "json_tool"} and connection_type != tool_output_type(source_node, from_port):
             return f"tool output {from_port} requires {tool_output_type(source_node, from_port)} data"
-        if target_node["type"] in {"context_create", "context_write", "session_create", "session_write"}:
+        if target_node["type"] in {"context_create", "context_write"}:
             value_port = "initial-value" if target_node["type"].endswith("create") else "value-in"
-            expected_type = node_argument(target_node, "value_type") if to_port == value_port else "content"
+            expected_type = node_argument(target_node, "value_type") if to_port == value_port else "String"
             if connection_type != expected_type:
-                return f"context/session input {to_port} requires {expected_type} data"
-        if target_node["type"] in {"context_read", "session_read"} and connection_type != "content":
-            return f"{target_node['type']} output requires content data"
-        if source_node["type"] in {"context_create", "session_create"} and connection_type != "content":
-            return f"{source_node['type']} output requires content data"
-        if source_node["type"] in {"context_read", "context_write", "session_read", "session_write"}:
-            expected_type = "content" if from_port in {"context-id", "session-id"} else node_argument(source_node, "value_type")
+                return f"context input {to_port} requires {expected_type} data"
+        if target_node["type"] == "context_read" and connection_type != "String":
+            return f"{target_node['type']} output requires String data"
+        if source_node["type"] == "context_create" and connection_type != "String":
+            return f"{source_node['type']} output requires String data"
+        if source_node["type"] in {"context_read", "context_write"}:
+            expected_type = "String" if from_port == "context-id" else node_argument(source_node, "value_type")
             if connection_type != expected_type:
-                return f"context/session output {from_port} requires {expected_type} data"
-        if target_node["type"] == "output_to_terminal" and connection_type != "content":
-            return "output_to_terminal content-in requires content data"
+                return f"context output {from_port} requires {expected_type} data"
+        if target_node["type"] == "output_to_terminal" and connection_type != "String":
+            return "output_to_terminal content-in requires String data"
         if target_node["type"] == "deserialize_json" and (
-            to_port != "content-in" or connection_type != "content"
+            to_port != "content-in" or connection_type != "String"
         ):
-            return "deserialize_json content-in requires content data"
+            return "deserialize_json content-in requires String data"
         if target_node["type"] == "map_content_get":
-            expected_type = "map-content" if to_port == "map-in" else "content"
+            expected_type = "Map<String>" if to_port == "map-in" else "String"
             if to_port not in {"map-in", "key-in"} or connection_type != expected_type:
                 return f"map_content_get {to_port} requires {expected_type} data"
-        if target_node["type"] == "construct_map_content" and connection_type != "content":
-            return "construct_map_content value input requires content data"
+        if target_node["type"] == "construct_map_content" and connection_type != "String":
+            return "construct_map_content value input requires String data"
         if source_node["type"] == "construct_map_content" and (
-            from_port != "map-out" or connection_type != "map-content"
+            from_port != "map-out" or connection_type != "Map<String>"
         ):
-            return "construct_map_content map-out requires map-content data"
+            return "construct_map_content map-out requires Map<String> data"
         if source_node["type"] == "map_content_get" and (
-            from_port != "content-out" or connection_type != "content"
+            from_port != "content-out" or connection_type != "String"
         ):
-            return "map_content_get content-out requires content data"
+            return "map_content_get content-out requires String data"
         if source_node["type"] == "deserialize_json":
             output_type = next(
                 (
@@ -495,21 +500,21 @@ def connection_validation_error(
         source_type = source_node["type"]
         target_type = target_node["type"]
         if target_type == "llm":
-            expected_type = "list-content"
+            expected_type = "List<String>"
             if connection_type != expected_type:
                 return f"llm {to_port} input requires {expected_type} data"
         if target_type == "construct_tool":
-            expected_type = "list-content" if to_port == "required-in" else "content"
+            expected_type = "List<String>" if to_port == "required-in" else "String"
             if connection_type != expected_type:
                 return f"construct_tool {to_port} requires {expected_type} data"
-        if source_type == "construct_tool" and connection_type != "content":
-            return "construct_tool tool-out requires content data"
+        if source_type == "construct_tool" and connection_type != "String":
+            return "construct_tool tool-out requires String data"
         if target_type == "construct_message":
-            expected_type = "list-content" if to_port == "tool-calls-in" else "content"
+            expected_type = "List<String>" if to_port == "tool-calls-in" else "String"
             if connection_type != expected_type:
                 return f"construct_message {to_port} requires {expected_type} data"
-        if source_type == "construct_message" and connection_type != "content":
-            return "construct_message content-out requires content data"
+        if source_type == "construct_message" and connection_type != "String":
+            return "construct_message content-out requires String data"
         if target_type == "construct_list" and connection_type != node_argument(target_node, "item_type"):
             return f"construct_list input requires {node_argument(target_node, 'item_type')} data"
         if source_type == "construct_list" and connection_type != list_type_for_item(node_argument(source_node, "item_type")):
@@ -528,8 +533,8 @@ def connection_validation_error(
             return f"foreach input requires {list_type_for_item(node_argument(target_node, 'item_type'))} data"
         if source_type == "foreach" and (connection_type != node_argument(source_node, "item_type") or from_port != "item-out"):
             return f"foreach output requires {node_argument(source_node, 'item_type')} data"
-        if source_type == "llm" and from_port == "tool_calls" and connection_type != "list-content":
-            return "llm tool_calls output requires list-content data"
+        if source_type == "llm" and from_port == "tool_calls" and connection_type != "List<String>":
+            return "llm tool_calls output requires List<String> data"
         return None
     except (KeyError, StopIteration, TypeError):
         return "connection does not match the node contract"

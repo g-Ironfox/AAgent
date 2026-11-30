@@ -12,7 +12,7 @@ def create_process_logs_router(logs: Collection) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/process-logs")
-    def list_process_logs(limit: int = Query(200, ge=1, le=500)):
+    def list_process_logs(limit: int = Query(50, ge=1, le=100)):
         try:
             documents = list(logs.find({}).sort("_id", DESCENDING).limit(limit))
         except PyMongoError:

@@ -17,11 +17,11 @@ class OutputToTerminalNodeTest(unittest.TestCase):
     def test_validates_and_writes_to_the_current_process_terminal(self):
         document = {
             "schema_version": "2.0", "name": "terminal_output",
-            "input_ports": [{"name": "text", "type": "content"}],
+            "input_ports": [{"name": "text", "type": "String"}],
             "output_ports": [],
             "nodes": [
                 {"id": "input", "type": "input", "workflowPorts": [
-                    {"id": "workflow:text", "name": "text", "type": "content"}
+                    {"id": "workflow:text", "name": "text", "type": "String"}
                 ]},
                 {"id": "terminal", "type": "output_to_terminal"},
                 {"id": "output", "type": "output", "workflowPorts": []},
@@ -29,7 +29,7 @@ class OutputToTerminalNodeTest(unittest.TestCase):
             "connections": [
                 {"fromId": "input", "fromPortId": "control-out", "toId": "terminal", "toPortId": "control-in", "type": "control"},
                 {"fromId": "terminal", "fromPortId": "control-out", "toId": "output", "toPortId": "control-in", "type": "control"},
-                {"fromId": "input", "fromPortId": "workflow:text", "toId": "terminal", "toPortId": "content-in", "type": "content"},
+                {"fromId": "input", "fromPortId": "workflow:text", "toId": "terminal", "toPortId": "content-in", "type": "String"},
             ],
             "metadata": {"structs": []},
         }
@@ -52,7 +52,7 @@ class OutputToTerminalNodeTest(unittest.TestCase):
     def test_requires_process_terminal_and_nonempty_text(self):
         node = {
             "id": "terminal", "type": "output_to_terminal",
-            "data_inputs": {"content-in": [None, "content", "hello"]},
+            "data_inputs": {"content-in": [None, "string", "hello"]},
             "successors": {"next": 1},
         }
         with self.assertRaisesRegex(ValueError, "requires a process terminal"):

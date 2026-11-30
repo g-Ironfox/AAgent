@@ -275,10 +275,26 @@ fetchRemoteTools()
 function createMetadataPortRow(port = {}) {
   const row = document.querySelector('#metadataPortTemplate').content.firstElementChild.cloneNode(true);
   row.querySelector('[data-metadata-port-name]').value = port.name || '';
-  row.querySelector('[data-metadata-port-type]').value = port.type || 'content';
-  row.querySelector('[data-metadata-port-type]').dataset.savedType = port.type || 'content';
+  const typeSelect = row.querySelector('[data-metadata-port-type]');
+  typeSelect.value = port.type || 'String';
+  typeSelect.dataset.savedType = port.type || 'String';
+  typeSelect.addEventListener('change', () => updateMetadataPortSwatch(typeSelect));
+  updateMetadataPortSwatch(typeSelect);
   row.querySelector('[data-remove-metadata-port]').addEventListener('click', () => row.remove());
   return row;
+}
+
+function updateMetadataPortSwatch(select) {
+  const swatch = select.closest('.metadata-port-row').querySelector('[data-metadata-port-swatch]');
+  const type = select.value;
+  swatch.dataset.portType = type;
+  swatch.style.backgroundColor = '';
+  const match = /^(list-)?struct:(.+)$/.exec(type);
+  if (!match) return;
+  const definition = structDraft.find((struct) => struct.id === match[2]);
+  if (definition) swatch.style.backgroundColor = match[1]
+    ? definition.list_color || definition.color
+    : definition.color;
 }
 
 function renderMetadataPortList(collection) {
@@ -331,6 +347,7 @@ function addFunctionStructOptions(select) {
     if (![...select.options].some((o) => o.value === type)) select.add(new Option(type, type));
   }
   if (value) select.value = value;
+  updateMetadataPortSwatch(select);
 }
 
 function readFunctions() {
@@ -484,7 +501,7 @@ function renderStructDefinitions() {
 
       const type = document.createElement('select');
       type.setAttribute('aria-label', `${field.name} 字段类型`);
-      for (const builtin of ['content', 'number', 'map-content', 'list-content']) {
+      for (const builtin of ['String', 'Int', 'Map<String>', 'List<String>', 'List<Int>']) {
         type.add(new Option(builtin, builtin));
       }
       for (const target of structDraft) {
@@ -530,7 +547,7 @@ function renderStructDefinitions() {
     addField.addEventListener('click', () => {
       let index = definition.fields.length + 1;
       while (definition.fields.some((field) => field.name === `field_${index}`)) index += 1;
-      definition.fields.push({ name: `field_${index}`, type: 'content', required: true });
+      definition.fields.push({ name: `field_${index}`, type: 'String', required: true });
       renderStructDefinitions();
     });
     actions.append(fieldCount, addField);
@@ -557,7 +574,7 @@ function addStructDefinition() {
     name,
     color: structColors[(structDraft.length) % structColors.length],
     list_color: '#3976A8',
-    fields: [{ name: 'field_1', type: 'content', required: true }],
+    fields: [{ name: 'field_1', type: 'String', required: true }],
   });
   elements.structDefinitionsError.textContent = '';
   renderStructDefinitions();
@@ -770,8 +787,8 @@ elements.metadataForm.addEventListener('submit', (event) => {
   const inputPorts = readMetadataPorts('input_ports');
   const outputPorts = readMetadataPorts('output_ports');
   const remoteTools = readRemoteTools();
-  if (remoteTools.some((tool) => tool.kind === 'local' && tool.input_ports.some((port) => !['content', 'number'].includes(port.type)))) {
-    elements.resourceState.textContent = 'Local Tool 的输入必须为 content 或 number';
+  if (remoteTools.some((tool) => tool.kind === 'local' && tool.input_ports.some((port) => !['String', 'Int'].includes(port.type)))) {
+    elements.resourceState.textContent = 'Local Tool 的输入必须为 String 或 Int';
     return;
   }
   const allPortLists = [inputPorts, outputPorts, ...remoteTools.flatMap((tool) => [tool.input_ports, tool.output_ports])];

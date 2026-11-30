@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -7,8 +8,11 @@ from workflow_parser import WORKFLOW_SCHEMA_VERSION, WorkflowParseError
 from test_support import run_scheduled_workflow
 from workflow_nodes import (
     workflow_construct_map_content,
+    workflow_construct_content,
     workflow_map_content_get,
     workflow_construct_list,
+    workflow_list_append,
+    workflow_foreach,
     workflow_construct_message,
     workflow_deserialize_json,
     workflow_llm,
@@ -21,14 +25,14 @@ def callable_workflow_fixture() -> dict:
     return {
         "schema_version": WORKFLOW_SCHEMA_VERSION,
         "name": "callable_fixture",
-        "input_ports": [{"name": "query", "type": "content"}],
-        "output_ports": [{"name": "result", "type": "content"}],
+        "input_ports": [{"name": "query", "type": "String"}],
+        "output_ports": [{"name": "result", "type": "String"}],
         "nodes": [
             {
                 "id": "input",
                 "type": "input",
                 "name": "Input",
-                "workflowPorts": [{"id": "workflow:query", "name": "query", "type": "content"}],
+                "workflowPorts": [{"id": "workflow:query", "name": "query", "type": "String"}],
             },
             {
                 "id": "call-summary",
@@ -40,14 +44,14 @@ def callable_workflow_fixture() -> dict:
                 "id": "output",
                 "type": "output",
                 "name": "Output",
-                "workflowPorts": [{"id": "workflow:result", "name": "result", "type": "content"}],
+                "workflowPorts": [{"id": "workflow:result", "name": "result", "type": "String"}],
             },
         ],
         "connections": [
             {"id": "control-input-call", "fromId": "input", "fromPortId": "control-out", "toId": "call-summary", "toPortId": "control-in", "type": "control"},
             {"id": "control-call-output", "fromId": "call-summary", "fromPortId": "control-out", "toId": "output", "toPortId": "control-in", "type": "control"},
-            {"id": "query-input-call", "fromId": "input", "fromPortId": "workflow:query", "toId": "call-summary", "toPortId": "arguments-json", "type": "content"},
-            {"id": "result-call-output", "fromId": "call-summary", "fromPortId": "result-json", "toId": "output", "toPortId": "workflow:result", "type": "content"},
+            {"id": "query-input-call", "fromId": "input", "fromPortId": "workflow:query", "toId": "call-summary", "toPortId": "arguments-json", "type": "String"},
+            {"id": "result-call-output", "fromId": "call-summary", "fromPortId": "result-json", "toId": "output", "toPortId": "workflow:result", "type": "String"},
         ],
     }
 
@@ -71,7 +75,7 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
             parse_workflow(workflow)
 
     def test_validator_rejects_workflow_with_different_schema_version(self):
-        # 升级 Workflow 协议时，同步更新旧版和未来版样例，确保两者都不是当前版本。
+        # 升级 Workflow 协议时，同步更新旧版和未来版样例，确保两者都不是当前版本�?
         for version in ("1.0", "1.1", "1.6", "1.8"):
             with self.subTest(version=version):
                 workflow = callable_workflow_fixture()
@@ -125,8 +129,8 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
         workflow = {
             "schema_version": WORKFLOW_SCHEMA_VERSION,
             "name": "list_fixture",
-            "input_ports": [{"name": "value", "type": "content"}],
-            "output_ports": [{"name": "values", "type": "list-content"}],
+            "input_ports": [{"name": "value", "type": "String"}],
+            "output_ports": [{"name": "values", "type": "List<String>"}],
             "nodes": [
                 {
                     "id": "input",
@@ -135,7 +139,7 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
                         {
                             "id": "workflow:value",
                             "name": "value",
-                            "type": "content",
+                            "type": "String",
                         }
                     ],
                 },
@@ -143,10 +147,10 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
                     "id": "list",
                     "type": "construct_list",
                     "arguments": {
-                        "item_type": "content",
+                        "item_type": "String",
                         "initial_value_count": 1,
                     },
-                    "dataInputPorts": ["content-in-0"],
+                    "dataInputPorts": ["String-in-0"],
                 },
                 {
                     "id": "output",
@@ -155,7 +159,7 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
                         {
                             "id": "workflow:values",
                             "name": "values",
-                            "type": "list-content",
+                            "type": "List<String>",
                         }
                     ],
                 },
@@ -179,15 +183,15 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
                     "fromId": "input",
                     "fromPortId": "workflow:value",
                     "toId": "list",
-                    "toPortId": "content-in-0",
-                    "type": "content",
+                    "toPortId": "String-in-0",
+                    "type": "String",
                 },
                 {
                     "fromId": "list",
                     "fromPortId": "list-out",
                     "toId": "output",
                     "toPortId": "workflow:values",
-                    "type": "list-content",
+                    "type": "List<String>",
                 },
             ],
         }
@@ -198,7 +202,7 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
         workflow = {
             "schema_version": WORKFLOW_SCHEMA_VERSION,
             "name": "llm_fixture",
-            "input_ports": [{"name": "messages", "type": "list-content"}],
+            "input_ports": [{"name": "messages", "type": "List<String>"}],
             "output_ports": [],
             "nodes": [
                 {
@@ -208,7 +212,7 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
                         {
                             "id": "workflow:messages",
                             "name": "messages",
-                            "type": "list-content",
+                            "type": "List<String>",
                         }
                     ],
                 },
@@ -244,7 +248,7 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
                     "fromPortId": "workflow:messages",
                     "toId": "llm",
                     "toPortId": "messages-in",
-                    "type": "list-content",
+                    "type": "List<String>",
                 },
             ],
         }
@@ -269,12 +273,12 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
             {"name": "remote_echo", "kind": "remote"},
         ])
 
-        workflow["input_ports"][0]["type"] = "content"
-        workflow["nodes"][0]["workflowPorts"][0]["type"] = "content"
-        workflow["connections"][2]["type"] = "content"
+        workflow["input_ports"][0]["type"] = "String"
+        workflow["nodes"][0]["workflowPorts"][0]["type"] = "String"
+        workflow["connections"][2]["type"] = "String"
         with self.assertRaisesRegex(
             WorkflowValidationError,
-            "llm messages-in input requires list-content data",
+            "llm messages-in input requires List<String> data",
         ):
             validate_workflow(workflow)
 
@@ -282,27 +286,27 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
         workflow = {
             "schema_version": WORKFLOW_SCHEMA_VERSION,
             "name": "map_content_fixture",
-            "input_ports": [{"name": "key", "type": "content"}],
-            "output_ports": [{"name": "result", "type": "content"}],
+            "input_ports": [{"name": "key", "type": "String"}],
+            "output_ports": [{"name": "result", "type": "String"}],
             "nodes": [
                 {
                     "id": "input",
                     "type": "input",
                     "workflowPorts": [
-                        {"id": "workflow:key", "name": "key", "type": "content"}
+                        {"id": "workflow:key", "name": "key", "type": "String"}
                     ],
                 },
                 {
                     "id": "construct",
                     "type": "construct_map_content",
-                    "arguments": {"mappings": [{"key": "done", "value": "已完成"}]},
+                    "arguments": {"mappings": [{"key": "done", "value": "done"}]},
                 },
                 {"id": "get", "type": "map_content_get"},
                 {
                     "id": "output",
                     "type": "output",
                     "workflowPorts": [
-                        {"id": "workflow:result", "name": "result", "type": "content"}
+                        {"id": "workflow:result", "name": "result", "type": "String"}
                     ],
                 },
             ],
@@ -310,9 +314,9 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
                 {"fromId": "input", "fromPortId": "control-out", "toId": "construct", "toPortId": "control-in", "type": "control"},
                 {"fromId": "construct", "fromPortId": "control-out", "toId": "get", "toPortId": "control-in", "type": "control"},
                 {"fromId": "get", "fromPortId": "control-out", "toId": "output", "toPortId": "control-in", "type": "control"},
-                {"fromId": "construct", "fromPortId": "map-out", "toId": "get", "toPortId": "map-in", "type": "map-content"},
-                {"fromId": "input", "fromPortId": "workflow:key", "toId": "get", "toPortId": "key-in", "type": "content"},
-                {"fromId": "get", "fromPortId": "content-out", "toId": "output", "toPortId": "workflow:result", "type": "content"},
+                {"fromId": "construct", "fromPortId": "map-out", "toId": "get", "toPortId": "map-in", "type": "Map<String>"},
+                {"fromId": "input", "fromPortId": "workflow:key", "toId": "get", "toPortId": "key-in", "type": "String"},
+                {"fromId": "get", "fromPortId": "content-out", "toId": "output", "toPortId": "workflow:result", "type": "String"},
             ],
         }
 
@@ -332,24 +336,6 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
                     validate_workflow(workflow)
                 self.assertNotIn(node_type, nodes_map)
 
-    def test_removed_event_values_are_rejected_before_context_or_session_storage(self):
-        from workflow_context_repository import WorkflowContextError, create_context
-        from workflow_session_repository import WorkflowSessionError, create_session
-        from workflow_nodes import _deserialize_json_value
-        for value_type, value in (("event", {"event_type": "message", "payload": {}}),
-                                  ("list-event", [{"event_type": "message", "payload": {}}])):
-            with self.subTest(value_type=value_type):
-                with self.assertRaises(ValueError):
-                    _deserialize_json_value(value, value_type)
-                with patch("workflow_context_repository.get_connection") as connection:
-                    with self.assertRaises(WorkflowContextError):
-                        create_context("invocation", value_type, value)
-                    connection.assert_not_called()
-                with patch("workflow_session_repository.get_session_collection") as collection:
-                    with self.assertRaises(WorkflowSessionError):
-                        create_session(value_type, value)
-                    collection.assert_not_called()
-
     def test_parser_uses_named_control_flow_dictionaries(self):
         workflow = {
             "schema_version": WORKFLOW_SCHEMA_VERSION,
@@ -368,7 +354,7 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
                         ],
                     },
                 },
-                {"id": "foreach", "type": "foreach", "arguments": {"item_type": "content"}},
+                {"id": "foreach", "type": "foreach", "arguments": {"item_type": "String"}},
                 {"id": "output", "type": "output", "workflowPorts": []},
             ],
             "connections": [
@@ -575,15 +561,15 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
         self.assertEqual(parsed[1]["arguments"], {})
         self.assertNotIn("input_ports", parsed[1])
         self.assertNotIn("output_ports", parsed[1])
-        self.assertEqual(parsed[0]["workflowPorts"], [{"id": "workflow:query", "name": "query", "type": "content"}])
-        self.assertEqual(parsed[2]["workflowPorts"], [{"id": "workflow:result", "name": "result", "type": "content"}])
+        self.assertEqual(parsed[0]["workflowPorts"], [{"id": "workflow:query", "name": "query", "type": "String"}])
+        self.assertEqual(parsed[2]["workflowPorts"], [{"id": "workflow:result", "name": "result", "type": "String"}])
 
     def test_validator_rejects_wrong_callable_workflow_port_type(self):
         workflow = callable_workflow_fixture()
-        workflow["connections"][2]["type"] = "list-content"
+        workflow["connections"][2]["type"] = "List<String>"
 
         with self.assertRaisesRegex(
-            WorkflowValidationError, "workflow input port workflow:query requires content data"
+            WorkflowValidationError,             "workflow input port workflow:query requires String data"
         ):
             validate_workflow(workflow)
 
@@ -595,7 +581,7 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
             "fromPortId": "workflow:stale",
             "toId": "call-summary",
             "toPortId": "workflow:stale",
-            "type": "content",
+            "type": "String",
         })
 
         with self.assertRaisesRegex(WorkflowValidationError, "unknown data port"):
@@ -642,7 +628,7 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
             "id": "input-duplicate",
             "type": "input",
             "name": "Input duplicate",
-            "workflowPorts": [{"id": "workflow:query", "name": "query", "type": "content"}],
+            "workflowPorts": [{"id": "workflow:query", "name": "query", "type": "String"}],
         })
 
         with self.assertRaisesRegex(WorkflowValidationError, "exactly one input"):
@@ -658,8 +644,8 @@ class SubprocessWorkflowFileNodeTest(unittest.TestCase):
 
     def test_validator_allows_same_name_on_boundary_input_and_output(self):
         workflow = callable_workflow_fixture()
-        workflow["output_ports"] = [{"name": "query", "type": "content"}]
-        workflow["nodes"][2]["workflowPorts"] = [{"id": "workflow:query", "name": "query", "type": "content"}]
+        workflow["output_ports"] = [{"name": "query", "type": "String"}]
+        workflow["nodes"][2]["workflowPorts"] = [{"id": "workflow:query", "name": "query", "type": "String"}]
         workflow["connections"][3]["toPortId"] = "workflow:query"
         validate_workflow(workflow)
 
@@ -669,11 +655,11 @@ class WorkflowExecutionTest(unittest.TestCase):
         workflow = {
             "schema_version": WORKFLOW_SCHEMA_VERSION,
             "name": "content_origin",
-            "input_ports": [{"name": "origin", "type": "content"}],
+            "input_ports": [{"name": "origin", "type": "String"}],
             "output_ports": [],
             "nodes": [
                 {"id": "input", "type": "input", "workflowPorts": [
-                    {"id": "workflow:origin", "name": "origin", "type": "content"},
+                    {"id": "workflow:origin", "name": "origin", "type": "String"},
                 ]},
                 {"id": "output", "type": "output", "workflowPorts": []},
             ],
@@ -687,9 +673,9 @@ class WorkflowExecutionTest(unittest.TestCase):
         validate_workflow(workflow)
 
     def test_llm_available_tools_input_accepts_only_list_content_when_enabled(self):
-        source = {"id": "tools", "type": "construct_list", "arguments": {"item_type": "content", "initial_value_count": 0}, "dataInputPorts": []}
+        source = {"id": "tools", "type": "construct_list", "arguments": {"item_type": "String", "initial_value_count": 0}, "dataInputPorts": []}
         target = {"id": "llm", "type": "llm", "arguments": {"tool_calls": True}}
-        connection = {"fromId": "tools", "fromPortId": "list-out", "toId": "llm", "toPortId": "available-tools-in", "type": "list-content"}
+        connection = {"fromId": "tools", "fromPortId": "list-out", "toId": "llm", "toPortId": "available-tools-in", "type": "List<String>"}
         nodes = {"tools": source, "llm": target}
         self.assertTrue(is_valid_connection(connection, nodes, [], []))
         self.assertFalse(is_valid_connection({**connection, "type": "message"}, nodes, [], []))
@@ -701,7 +687,7 @@ class WorkflowExecutionTest(unittest.TestCase):
             {
                 "id": "construct",
                 "type": "construct_map_content",
-                "arguments": {"mappings": [{"key": "done", "value": "已完成"}]},
+                "arguments": {"mappings": [{"key": "done", "value": "done"}]},
                 "successors": {"next": 1},
                 "data_outputs": {"map-out": [[1, "map-in"]]},
             },
@@ -718,7 +704,7 @@ class WorkflowExecutionTest(unittest.TestCase):
         workflow_construct_map_content(0, workflow_map)
         workflow_map_content_get(1, workflow_map)
 
-        self.assertEqual(workflow_map[2]["data_inputs"]["result"][2], "已完成")
+        self.assertEqual(workflow_map[2]["data_inputs"]["result"][2], "done")
 
     def test_map_content_get_rejects_unmapped_key(self):
         workflow_map = [
@@ -726,7 +712,7 @@ class WorkflowExecutionTest(unittest.TestCase):
                 "id": "get",
                 "type": "map_content_get",
                 "successors": {"next": 1},
-                "data_inputs": {"map-in": [None, None, {"done": "已完成"}], "key-in": [None, None, "missing"]},
+                "data_inputs": {"map-in": [None, None, {"done": "done"}], "key-in": [None, None, "missing"]},
                 "data_outputs": {"content-out": []},
             },
             {},
@@ -779,11 +765,11 @@ class WorkflowExecutionTest(unittest.TestCase):
             {
                 "id": "messages",
                 "type": "construct_list",
-                "arguments": {"item_type": "content", "initial_value_count": 2},
+                "arguments": {"item_type": "String", "initial_value_count": 2},
                 "successors": {"next": 1},
                 "data_inputs": {
-                    "content-in-1": [None, None, '{"role":"user","content":"second"}'],
-                    "content-in-0": [None, None, '{"role":"system","content":"first"}'],
+                    "String-in-1": [None, None, '{"role":"user","content":"second"}'],
+                    "String-in-0": [None, None, '{"role":"system","content":"first"}'],
                 },
                 "data_outputs": {"list-out": [[1, "messages-in"]]},
             },
@@ -803,6 +789,56 @@ class WorkflowExecutionTest(unittest.TestCase):
             ],
         )
 
+    def test_construct_int_list_validates_each_value(self):
+        for value in (True, 1.5, "1"):
+            workflow_map = [{
+                "id": "numbers", "type": "construct_list",
+                "arguments": {"item_type": "Int", "initial_value_count": 1},
+                "data_inputs": {"Int-in-0": [None, None, value]},
+                "data_outputs": {"list-out": []}, "successors": {"next": 1},
+            }, {}]
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                workflow_construct_list(0, workflow_map)
+
+        workflow_map = [{
+            "id": "numbers", "type": "construct_list",
+            "arguments": {"item_type": "Int", "initial_value_count": 1},
+            "data_inputs": {"Int-in-0": [None, None, 7]},
+            "data_outputs": {"list-out": [[1, "list-in"]]}, "successors": {"next": 1},
+        }, {"data_inputs": {"list-in": [0, "list-out", None]}}]
+        workflow_construct_list(0, workflow_map)
+        self.assertEqual(workflow_map[1]["data_inputs"]["list-in"][2], [7])
+
+    def test_foreach_int_list_and_deserialization(self):
+        for values in ([3, -1], [], [True], [1.0], ["1"]):
+            graph = [{
+                "id": "loop", "type": "foreach", "arguments": {"item_type": "Int"},
+                "data_inputs": {"list-in": [None, None, values]},
+                "data_outputs": {"item-out": [[1, "item"]]}, "successors": {"next": 2, "item": 1},
+            }, {"data_inputs": {"item": [0, "item-out", None]}}, {}]
+            if values and type(values[0]) is not int:
+                with self.subTest(values=values), self.assertRaises(ValueError):
+                    workflow_foreach(0, graph)
+            else:
+                for value in values:
+                    self.assertEqual(workflow_foreach(0, graph), 1)
+                    self.assertEqual(graph[1]["data_inputs"]["item"][2], value)
+                self.assertEqual(workflow_foreach(0, graph), 2)
+
+        for values in ([3, -1], [], [True], [1.0], ["1"]):
+            import json
+            graph = [{
+                "id": "decode", "arguments": {"outputs": [{"key": "items", "type": "List<Int>"}]},
+                "data_inputs": {"content-in": [None, None, json.dumps({"items": values})]},
+                "data_outputs": {"items": [[1, "items"]]}, "successors": {"next": 1},
+            }, {"data_inputs": {"items": [0, "items", None]}}]
+            if values and type(values[0]) is not int:
+                with self.subTest(values=values), self.assertRaises(ValueError):
+                    workflow_deserialize_json(0, graph)
+            else:
+                workflow_deserialize_json(0, graph)
+                self.assertEqual(graph[1]["data_inputs"]["items"][2], values)
+
     def test_llm_rejects_missing_or_invalid_messages(self):
         base_node = {
             "id": "llm",
@@ -811,7 +847,7 @@ class WorkflowExecutionTest(unittest.TestCase):
             "successors": {"next": 1},
             "data_outputs": {"output": []},
         }
-        invalid_values = [None, [], ["not-a-message"], ['{"role":"invalid","content":"text"}']]
+        invalid_values = [None, [], ["not-a-message"], ['{"role":"invalid","string":"text"}']]
 
         for value in invalid_values:
             with self.subTest(value=value):
@@ -924,7 +960,7 @@ class WorkflowExecutionTest(unittest.TestCase):
                     {
                         "id": "append",
                         "type": "list_append",
-                        "arguments": {"item_type": "content", "position": position},
+                        "arguments": {"item_type": "String", "position": position},
                         "successors": {"next": 1},
                         "data_inputs": {
                             "list-in": [None, None, input_items],
@@ -936,7 +972,7 @@ class WorkflowExecutionTest(unittest.TestCase):
                         "id": "output",
                         "type": "output",
                         "workflowPorts": [
-                            {"id": "workflow:result", "name": "result", "type": "list-content"}
+                            {"id": "workflow:result", "name": "result", "type": "List<String>"}
                         ],
                         "successors": {},
                         "data_inputs": {"workflow:result": [0, "list-out", None]},
@@ -950,6 +986,17 @@ class WorkflowExecutionTest(unittest.TestCase):
                 self.assertIsNot(result, input_items)
                 self.assertEqual(input_items, ["first"])
 
+    def test_list_append_validates_list_int_values(self):
+        for items, item in (([True], 3), ([2.5], 3), ([2], True), ([2], 3.5)):
+            workflow_map = [{
+                "id": "append", "type": "list_append",
+                "arguments": {"item_type": "Int", "position": "end"},
+                "data_inputs": {"list-in": [None, None, items], "item-in": [None, None, item]},
+                "data_outputs": {"list-out": []}, "successors": {"next": 1},
+            }, {}]
+            with self.subTest(items=items, item=item), self.assertRaises(ValueError):
+                workflow_list_append(0, workflow_map)
+
     def test_run_scheduled_workflow_traverses_to_output(self):
         workflow_map = [
             {
@@ -960,7 +1007,7 @@ class WorkflowExecutionTest(unittest.TestCase):
                 "data_outputs": {},
             },
             {
-                "id": "content",
+                "id": "string",
                 "type": "construct_content",
                 "arguments": {"append_items": [{"type": "fixed", "value": "done"}]},
                 "successors": {"next": 2},
@@ -971,7 +1018,7 @@ class WorkflowExecutionTest(unittest.TestCase):
                 "id": "output",
                 "type": "output",
                 "workflowPorts": [
-                    {"id": "workflow:result", "name": "result", "type": "content"}
+                    {"id": "workflow:result", "name": "result", "type": "String"}
                 ],
                 "successors": {},
                 "data_inputs": {"workflow:result": [1, "content-out", None]},
@@ -1034,7 +1081,7 @@ class WorkflowExecutionTest(unittest.TestCase):
             {
                 "id": "create",
                 "type": "context_create",
-                "arguments": {"value_type": "content", "context_id": "custom-context"},
+                "arguments": {"value_type": "String", "context_id": "custom-context"},
                 "successors": {"next": 1},
                 "data_inputs": {"initial-value": [None, None, "value"]},
                 "data_outputs": {"context-id": []},
@@ -1069,7 +1116,7 @@ class WorkflowExecutionTest(unittest.TestCase):
             {
                 "id": "create",
                 "type": "context_create",
-                "arguments": {"value_type": "content"},
+                "arguments": {"value_type": "String"},
                 "successors": {},
                 "data_inputs": {"initial-value": [None, None, "value"]},
                 "data_outputs": {"context-id": []},
@@ -1141,7 +1188,7 @@ class WorkflowExecutionTest(unittest.TestCase):
             {
                 "id": "child-create",
                 "type": "context_create",
-                "arguments": {"value_type": "content"},
+                "arguments": {"value_type": "String"},
                 "successors": {"next": 2},
                 "data_inputs": {"initial-value": [None, None, "child"]},
                 "data_outputs": {"context-id": []},
@@ -1159,7 +1206,7 @@ class WorkflowExecutionTest(unittest.TestCase):
             {
                 "id": "parent-create",
                 "type": "context_create",
-                "arguments": {"value_type": "content"},
+                "arguments": {"value_type": "String"},
                 "successors": {"next": 1},
                 "data_inputs": {"initial-value": [None, None, "parent"]},
                 "data_outputs": {"context-id": []},
@@ -1236,20 +1283,20 @@ class WorkflowExecutionTest(unittest.TestCase):
         self.assertEqual(input_items, ["first", "second", "third"])
         self.assertNotIn("_foreach_items", workflow_map[1])
 
-    def test_deserialize_json_converts_content_and_list_content(self):
+    def test_deserialize_json_preserves_declared_string_values(self):
         workflow_map = [
             {
                 "id": "deserialize",
                 "type": "deserialize_json",
                 "arguments": {
                     "outputs": [
-                        {"key": "meta", "type": "content"},
-                        {"key": "items", "type": "list-content"},
+                        {"key": "meta", "type": "String"},
+                        {"key": "items", "type": "List<String>"},
                     ]
                 },
                 "successors": {"next": 1},
                 "data_inputs": {
-                    "content-in": [2, "content-out", '{"meta":{"ok":true},"items":["plain",7,{"id":1},null]}']
+                    "content-in": [2, "content-out", '{"meta":"details","items":["plain","seven"]}']
                 },
                 "data_outputs": {
                     "meta": [[1, "meta-in"]],
@@ -1265,11 +1312,46 @@ class WorkflowExecutionTest(unittest.TestCase):
         ]
 
         self.assertEqual(workflow_deserialize_json(0, workflow_map), 1)
-        self.assertEqual(workflow_map[1]["data_inputs"]["meta-in"][2], '{"ok":true}')
-        self.assertEqual(
-            workflow_map[1]["data_inputs"]["items-in"][2],
-            ["plain", "7", '{"id":1}', "null"],
-        )
+        self.assertEqual(workflow_map[1]["data_inputs"]["meta-in"][2], "details")
+        self.assertEqual(workflow_map[1]["data_inputs"]["items-in"][2], ["plain", "seven"])
+
+    def test_deserialize_json_rejects_non_string_values_for_string_types(self):
+        for value, value_type in (
+            (7, "String"),
+            (["plain", {"id": 1}], "List<String>"),
+        ):
+            with self.subTest(value=value, value_type=value_type):
+                workflow_map = [
+                    {
+                        "id": "deserialize",
+                        "type": "deserialize_json",
+                        "arguments": {"outputs": [{"key": "value", "type": value_type}]},
+                        "successors": {"next": 1},
+                        "data_inputs": {"content-in": [2, "content-out", json.dumps({"value": value})]},
+                        "data_outputs": {"value": [[1, "value-in"]]},
+                    },
+                    {"data_inputs": {"value-in": [0, "value", None]}},
+                ]
+
+                with self.assertRaisesRegex(ValueError, "value type mismatch"):
+                    workflow_deserialize_json(0, workflow_map)
+                self.assertIsNone(workflow_map[1]["data_inputs"]["value-in"][2])
+
+    def test_construct_content_rejects_non_string_port_values(self):
+        workflow_map = [
+            {
+                "id": "content",
+                "type": "construct_content",
+                "arguments": {"append_items": [{"type": "port", "port_id": "value-in"}]},
+                "data_inputs": {"value-in": [None, None, 7]},
+                "data_outputs": {"content-out": []},
+                "successors": {"next": 1},
+            },
+            {},
+        ]
+
+        with self.assertRaisesRegex(ValueError, "input must be String"):
+            workflow_construct_content(0, workflow_map)
 
     def test_deserialize_json_does_not_propagate_partial_outputs(self):
         workflow_map = [
@@ -1278,8 +1360,8 @@ class WorkflowExecutionTest(unittest.TestCase):
                 "type": "deserialize_json",
                 "arguments": {
                     "outputs": [
-                        {"key": "first", "type": "content"},
-                        {"key": "missing", "type": "content"},
+                        {"key": "first", "type": "String"},
+                        {"key": "missing", "type": "String"},
                     ]
                 },
                 "successors": {"next": 1},

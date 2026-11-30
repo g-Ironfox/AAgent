@@ -13,7 +13,7 @@ def node(node_id, kind="construct_content", **extra):
     elif kind == "router":
         result["arguments"] = {"branches": [{"id": "a", "name": "A"}]}
     elif kind == "foreach":
-        result["arguments"] = {"item_type": "content"}
+        result["arguments"] = {"item_type": "String"}
     result.update(extra)
     return result
 
@@ -22,13 +22,13 @@ def control(source, target, output="control-out", input_port="control-in"):
     return {"fromId": source, "fromPortId": output, "toId": target, "toPortId": input_port, "type": "control"}
 
 
-def data(source, target, output="content-out", input_port="value", kind="content"):
+def data(source, target, output="content-out", input_port="value", kind="String"):
     return {"fromId": source, "fromPortId": output, "toId": target, "toPortId": input_port, "type": kind}
 
 
 def workflow(nodes, connections):
-    inputs = [{"name": "value", "type": "content"}, {"name": "items", "type": "list-content"}]
-    outputs = [{"name": "value", "type": "content"}]
+    inputs = [{"name": "value", "type": "String"}, {"name": "items", "type": "List<String>"}]
+    outputs = [{"name": "value", "type": "String"}]
     for item in nodes:
         if item["type"] in {"input", "output"}:
             ports = inputs if item["type"] == "input" else outputs
@@ -49,7 +49,7 @@ def loop():
     return workflow(
         [node("i", "input"), node("f", "foreach"), node("body"), node("o", "output")],
         [control("i", "f"), control("f", "body", "loop-out"), control("body", "f", input_port="loop-in"),
-         control("f", "o"), data("i", "f", "workflow:items", "list-in", "list-content")],
+         control("f", "o"), data("i", "f", "workflow:items", "list-in", "List<String>")],
     )
 
 
@@ -71,7 +71,7 @@ def test_cases():
     add("fallback to regular branch", g, "crosses lifecycle boundary")
     g = branches()
     g["connections"].append(data("a", "r", input_port="content-in"))
-    g["connections"] = [edge for edge in g["connections"] if not (edge["fromId"] == "i" and edge["type"] == "content")]
+    g["connections"] = [edge for edge in g["connections"] if not (edge["fromId"] == "i" and edge["type"] == "String")]
     add("branch to parent boundary input", g, "crosses lifecycle boundary")
 
     g = branches()
@@ -80,7 +80,7 @@ def test_cases():
     add("branches may not merge at Output", g, "control-flow merge")
 
     g = branches()
-    g["nodes"] += [node("r2", "router"), node("oc", "output", workflowPorts=[{"id": "workflow:value", "name": "value", "type": "content"}])]
+    g["nodes"] += [node("r2", "router"), node("oc", "output", workflowPorts=[{"id": "workflow:value", "name": "value", "type": "String"}])]
     next(edge for edge in g["connections"] if edge["fromId"] == "a")["toId"] = "r2"
     g["connections"] += [control("r2", "oa", "a"), control("r2", "oc", "branch$others"), data("a", "r2", input_port="content-in"), data("a", "oa", input_port="workflow:value")]
     add("nested branch inherits ancestor", g)
@@ -106,7 +106,7 @@ def test_cases():
     g = branches()
     g["nodes"][2] = node("a", "foreach")
     g["nodes"].append(node("body"))
-    g["connections"] += [control("a", "body", "loop-out"), control("body", "a", input_port="loop-in"), data("i", "a", "workflow:items", "list-in", "list-content"), data("a", "body", "item-out")]
+    g["connections"] += [control("a", "body", "loop-out"), control("body", "a", input_port="loop-in"), data("i", "a", "workflow:items", "list-in", "List<String>"), data("a", "body", "item-out")]
     add("foreach within a router branch", g)
     bad = copy.deepcopy(g)
     bad["connections"].append(data("body", "b"))
@@ -122,8 +122,8 @@ def test_cases():
     add("sequential loops cannot exchange local values", bad, "crosses lifecycle boundary")
 
     g = loop()
-    g["nodes"][2] = node("body", "context_write", arguments={"value_type": "content", "context_id_source": "fixed", "context_id": "accumulator"})
-    g["nodes"].append(node("read", "context_read", arguments={"value_type": "content", "context_id_source": "fixed", "context_id": "accumulator"}))
+    g["nodes"][2] = node("body", "context_write", arguments={"value_type": "String", "context_id_source": "fixed", "context_id": "accumulator"})
+    g["nodes"].append(node("read", "context_read", arguments={"value_type": "String", "context_id_source": "fixed", "context_id": "accumulator"}))
     next(edge for edge in g["connections"] if edge["fromId"] == "f" and edge["fromPortId"] == "control-out")["toId"] = "read"
     g["connections"] += [data("f", "body", "item-out", "value-in"), control("read", "o"), data("read", "o", "value-out", "workflow:value")]
     add("Context explicitly exports a loop result", g)
@@ -136,7 +136,7 @@ def test_cases():
     g["nodes"][1] = node("r", "json_tool")
     next(edge for edge in g["connections"] if edge["fromId"] == "r" and edge["fromPortId"] == "a")["fromPortId"] = "control-out"
     next(edge for edge in g["connections"] if edge["fromId"] == "r" and edge["fromPortId"] == "branch$others")["fromPortId"] = "error-out"
-    next(edge for edge in g["connections"] if edge["toId"] == "r" and edge["type"] == "content")["toPortId"] = "tool-name"
+    next(edge for edge in g["connections"] if edge["toId"] == "r" and edge["type"] == "String")["toPortId"] = "tool-name"
     g["connections"] += [data("r", "a", "result-json"), data("r", "b", "error-json")]
     add("JSON Tool success and error boundaries", g)
     bad = copy.deepcopy(g)
@@ -150,7 +150,7 @@ def test_cases():
     next(edge for edge in g["connections"] if edge["fromId"] == "a")["toId"] = "b"
     next(edge for edge in g["connections"] if edge["fromId"] == "b")["toId"] = "a"
     g["nodes"] = [item for item in g["nodes"] if item["id"] not in {"oa", "ob"}]
-    g["nodes"].append(node("oa", "output", workflowPorts=[{"id": "workflow:value", "name": "value", "type": "content"}]))
+    g["nodes"].append(node("oa", "output", workflowPorts=[{"id": "workflow:value", "name": "value", "type": "String"}]))
     next(edge for edge in g["connections"] if edge["fromPortId"] == "branch$others")["toId"] = "oa"
     add("non-foreach cycle", g, "control-flow cycle")
     g = loop()
@@ -183,14 +183,14 @@ def test_cases():
         for item in graph["nodes"]:
             if item["id"] in loops:
                 item.update(type="while_pop", arguments={
-                    "value_type": "list-content", "context_id_source": "fixed", "context_id": "queue-" + item["id"],
+                    "value_type": "List<String>", "context_id_source": "fixed", "context_id": "queue-" + item["id"],
                 })
         graph["connections"] = [edge for edge in graph["connections"] if not (edge["toId"] in loops and edge["toPortId"] == "list-in")]
         add("while_pop: " + case["name"], graph, case["error"])
     g = loop()
-    g["nodes"][1].update(type="while_pop", arguments={"value_type": "list-content"})
+    g["nodes"][1].update(type="while_pop", arguments={"value_type": "List<String>"})
     edge = next(edge for edge in g["connections"] if edge["toPortId"] == "list-in")
-    edge.update(fromPortId="workflow:value", toPortId="context-id", type="content")
+    edge.update(fromPortId="workflow:value", toPortId="context-id", type="String")
     add("while_pop takes a context ID from its parent scope", g)
     return cases
 

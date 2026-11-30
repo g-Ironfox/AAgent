@@ -5,6 +5,21 @@ import vm from 'node:vm';
 import { editWorkflowMetadata, parseWorkflowFile, validateWorkflowMetadata } from './static/workflow-file.mjs';
 import { workflowCanvasFilename, workflowCanvasSvg } from './static/workflow_canvas.mjs';
 
+test('sidebar reserves the flexible row for files below checkpoint and search controls', async () => {
+  const html = await readFile(new URL('./static/workspace.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('./static/css/workspace.css', import.meta.url), 'utf8');
+  const sidebar = html.match(/<aside\b[^>]*class="file-sidebar"[^>]*>([\s\S]*?)<\/aside>/)?.[1];
+  assert.ok(sidebar, 'workspace must contain the file sidebar');
+  assert.match(sidebar, /class="sidebar-heading"[\s\S]*id="checkpointSelect"[\s\S]*id="searchInput"[\s\S]*id="fileList"/);
+  const rules = css.match(/\.file-sidebar\s*\{[^}]*\}/g) || [];
+  assert.ok(rules.length > 0);
+  assert.match(rules[0], /grid-template-rows:\s*auto\s+auto\s+auto\s+minmax\(0,\s*1fr\)/);
+  for (const rule of rules.slice(1)) {
+    assert.doesNotMatch(rule, /grid-template-rows:/, 'responsive sidebar must preserve the four-row layout');
+  }
+  assert.match(css, /\.file-list\s*\{[^}]*overflow:\s*auto/);
+});
+
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const workflow = () => ({
   schema_version: '2.0', description: 'description', version: 3,
@@ -110,7 +125,8 @@ async function harness(items = [file('flow')]) {
   const blobs = [];
   const calls = [];
   const stored = new Map(items.map((item) => [item.file_id, clone(item)]));
-  const settings = { confirm: true, saveError: null, restoreItems: null };
+  const settings = { confirm: true, saveError: null, forkItems: [file('flow')], checkpointSeq: 1 };
+  const checkpoints = [{ seq: 1, name: 'checkpoint' }];
   const document = {
     getElementById: (id) => elements.get(id) || null,
     createElement(tag) { const item = new Element(tag); if (tag === 'a') downloads.push(item); return item; },
@@ -128,22 +144,28 @@ async function harness(items = [file('flow')]) {
     },
     URL: { createObjectURL: (blob) => { blobs.push(blob); return 'blob:test'; }, revokeObjectURL() {} }, Blob,
     parseWorkflowFile, editWorkflowMetadata, validateWorkflowMetadata, workflowCanvasFilename, workflowCanvasSvg,
-    fetchFiles: async () => ({ items: [...stored.values()].map(clone) }),
-    fetchFile: async (id) => clone(stored.get(id)),
-    updateFile: async (id, name, content, revision, permissions) => {
-      calls.push({ id, name, content, revision, permissions: clone(permissions) });
+    fetchCheckpoints: async () => ({ items: clone(checkpoints) }),
+    fetchCheckpointFiles: async () => [...stored.values()].map(clone),
+    fetchCheckpointFile: async (seq, id) => clone(stored.get(id)),
+    updateCheckpointFile: async (seq, id, name, content, revision, permissions) => {
+      calls.push({ seq, id, name, content, revision, permissions: clone(permissions) });
       if (settings.saveError) throw new Error(settings.saveError);
       const saved = { ...stored.get(id), name, content, permissions: clone(permissions), revision: revision + 1 };
       stored.set(id, saved); return clone(saved);
     },
-    createFile: async (name) => { const created = { ...file('new', ''), name }; stored.set('new', created); return created; },
-    createCheckpoint: async () => ({}), fetchCheckpoints: async () => ({ items: [{ seq: 1, data: { name: 'checkpoint' } }] }),
-    restoreCheckpoint: async () => {
-      stored.clear(); settings.restoreItems.forEach((item) => stored.set(item.file_id, clone(item)));
-      return { data: { checkpoint_seq: 1 } };
+    createCheckpointFile: async (seq, name) => { const created = { ...file('new', ''), name }; stored.set('new', created); return created; },
+    createCheckpoint: async (name, parentSeq) => {
+      if (parentSeq !== undefined) {
+        stored.clear();
+        for (const item of settings.forkItems) stored.set(item.file_id, clone(item));
+        checkpoints.push({ seq: 2, name, parent_seq: parentSeq });
+        return { seq: 2, name, parent_seq: parentSeq };
+      }
+      checkpoints.push({ seq: 2, name });
+      return { seq: 2, name };
     },
-    updateFilePin: async (id, pinned) => ({ ...stored.get(id), pinned }),
-    deleteFile: async (id) => { stored.delete(id); },
+    updateCheckpointFilePin: async (seq, id, pinned) => ({ ...stored.get(id), pinned }),
+    deleteCheckpointFile: async (seq, id) => { stored.delete(id); },
   });
   vm.runInContext(source, context);
   await new Promise(setImmediate);
@@ -257,9 +279,9 @@ test('invalid JSON and ordinary files hide the toggle, and dirty-file selection 
   await h.input('fileContent', '{broken'); assert.equal(h.get('workflowButton').hidden, true);
 });
 
-test('checkpoint restoration and deletion do not leave stale workflow metadata visible', async () => {
+test('forking a child checkpoint clears stale workflow metadata', async () => {
   const h = await harness(); await h.fire('workflowButton');
-  h.settings.restoreItems = [file('flow', 'restored notes')];
+  h.settings.forkItems = [file('flow', 'restored notes')];
   await h.fire('restoreButton');
   assert.equal(h.get('workflowPanel').hidden, true);
   assert.equal(h.get('workflowButton').hidden, true);

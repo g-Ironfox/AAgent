@@ -12,9 +12,9 @@ class FileRecoveryPlanTest(unittest.TestCase):
         def read(method, path):
             self.assertEqual(method, "GET")
             if path == "/main":
-                return {"content": current}
+                return {"string": current}
             if path == "/stable":
-                return {"content": stable}
+                return {"string": stable}
             return diffs[int(path.split("/")[2])]
 
         self.request = Mock(side_effect=read)
@@ -26,8 +26,8 @@ class FileRecoveryPlanTest(unittest.TestCase):
     def test_ancestry_order_skips_duplicates_and_stops_at_stable(self):
         versions = self.plan(diffs={9: self.diff(7, "v3"), 7: self.diff(4, "v2"),
                                    4: self.diff(2, "v2"), 2: self.diff(1, "stable")})
-        self.assertEqual(versions, [{"content": "v2", "checkpoint_seq": 4, "source": "checkpoint"},
-                                    {"content": "stable", "checkpoint_seq": 1, "source": "stable"}])
+        self.assertEqual(versions, [{"string": "v2", "checkpoint_seq": 4, "source": "checkpoint"},
+                                    {"string": "stable", "checkpoint_seq": 1, "source": "stable"}])
         paths = [call.args[1] for call in self.request.call_args_list]
         self.assertNotIn("/checkpoints/8/diff", paths)
         self.assertNotIn("/checkpoints/1/diff", paths)
@@ -38,15 +38,15 @@ class FileRecoveryPlanTest(unittest.TestCase):
 
     def test_missing_older_file_content_falls_back_to_stable(self):
         versions = self.plan(diffs={9: self.diff(None)})
-        self.assertEqual(versions, [{"content": "stable", "checkpoint_seq": 0, "source": "stable"}])
+        self.assertEqual(versions, [{"string": "stable", "checkpoint_seq": 0, "source": "stable"}])
 
     def test_other_files_do_not_become_recovery_candidates(self):
         versions = self.plan(diffs={9: self.diff(None, "private text", file_id="other")})
-        self.assertEqual([version["content"] for version in versions], ["stable"])
+        self.assertEqual([version["string"] for version in versions], ["stable"])
 
     def test_repeated_content_is_attempted_only_once(self):
         versions = self.plan(diffs={9: self.diff(6, "v2"), 6: self.diff(3, "v3"), 3: self.diff(None, "v2")})
-        self.assertEqual([version["content"] for version in versions], ["v2", "stable"])
+        self.assertEqual([version["string"] for version in versions], ["v2", "stable"])
 
     def test_cyclic_ancestry_fails_instead_of_looping(self):
         with self.assertRaisesRegex(ValueError, "cycle"):

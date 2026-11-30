@@ -60,6 +60,7 @@ async function harness(items = [], submit = async () => {}, sessions = [{
     fetchTerminalSessions: async () => ({ sessions }),
     submitTerminal: submit,
     fetchProcessWorkflowOptions: creation.options || (async () => ({ items: [] })),
+    fetchCheckpoints: creation.checkpoints || (async () => ({ items: [{ seq: 1, name: 'checkpoint' }] })),
     createProcess: creation.submit || (async () => {}),
     crypto: { randomUUID: () => 'generated-terminal' },
     createAutoRefresh: () => ({ schedule() {} }),
@@ -244,8 +245,8 @@ test('creating a process posts inputs and selects its paired terminal', async ()
   const sessions = [];
   const h = await harness([], undefined, sessions, {
     options: async () => ({ items: [workflowOption] }),
-    submit: async (file, terminalId, inputs) => {
-      requests.push({ file, terminalId, inputs: JSON.parse(JSON.stringify(inputs)) });
+    submit: async (checkpointSeq, file, terminalId, inputs) => {
+      requests.push({ checkpointSeq, file, terminalId, inputs: JSON.parse(JSON.stringify(inputs)) });
       sessions.push({ terminal_id: terminalId, status: 'open' });
       return { terminal_id: terminalId, workflow_name: 'demo.json' };
     },
@@ -253,7 +254,9 @@ test('creating a process posts inputs and selects its paired terminal', async ()
   await vm.runInContext('openCreateProcess()', h.context);
   h.get('#processInputs').value = '{"text":"hello"}';
   await vm.runInContext('submitNewProcess()', h.context);
-  assert.deepEqual(requests, [{ file: 'workflow-file', terminalId: 'generated-terminal', inputs: { text: 'hello' } }]);
+  assert.deepEqual(requests, [{
+    checkpointSeq: 1, file: 'workflow-file', terminalId: 'generated-terminal', inputs: { text: 'hello' },
+  }]);
   assert.equal(h.get('#terminalSelect').value, 'generated-terminal');
   assert.equal(h.get('#createProcessDialog').open, false);
   assert.equal(h.historyRequests.at(-1).terminalId, 'generated-terminal');
@@ -263,6 +266,7 @@ test('creating a process posts inputs and selects its paired terminal', async ()
 test('invalid creation input is rejected locally without posting', async () => {
   let requests = 0;
   const h = await harness([], undefined, [], { submit: async () => { requests++; } });
+  h.get('#processCheckpointSelect').value = '1';
   h.get('#processWorkflowSelect').value = 'file';
   for (const value of ['{', '[]', 'null', '42']) {
     h.get('#processInputs').value = value;
@@ -307,6 +311,7 @@ test('repeated submit while creation is pending creates only one process', async
   const h = await harness([], undefined, [], {
     submit: () => { requests++; return new Promise((_, fail) => { reject = fail; }); },
   });
+  h.get('#processCheckpointSelect').value = '1';
   h.get('#processWorkflowSelect').value = 'file';
   h.get('#processInputs').value = '{}';
   const first = vm.runInContext('submitNewProcess()', h.context);

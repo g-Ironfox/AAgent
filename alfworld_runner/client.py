@@ -32,10 +32,13 @@ class TerminalClient:
             raise RuntimeError(f"{method} {path}: HTTP {response.status_code}: {response.text[:1000]}")
         return response.json()
 
-    def start(self, workflow_file_id, terminal_id, inputs, timeout):
+    def start(self, checkpoint_seq, workflow_file_id, terminal_id, inputs, timeout):
         self.cursor = None
-        self.request("POST", "/api/processes", json={
-            "workflow_file_id": workflow_file_id, "terminal_id": terminal_id, "inputs": inputs,
+        creation = self.request("POST", "/api/processes", json={
+            "checkpoint_seq": checkpoint_seq,
+            "workflow_file_id": workflow_file_id,
+            "terminal_id": terminal_id,
+            "inputs": inputs,
         })
         # Creation is asynchronous. Sending input before the terminal is indexed
         # would save history but lose that input from the Workflow's queue.
@@ -47,7 +50,7 @@ class TerminalClient:
             if record is not None:
                 if record["status"] == "closed":
                     raise RuntimeError(f"Workflow closed during startup: {record.get('workflow_status')}")
-                return
+                return creation
             time.sleep(self.poll_interval)
         raise TimeoutError(f"Workflow terminal was not created within {timeout}s: {terminal_id}")
 

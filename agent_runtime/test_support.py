@@ -283,9 +283,9 @@ def json_subprocess_fixture(document):
             return {"fromId": source, "toId": target, "fromPortId": output, "toPortId": input_port, "type": kind}
         document["connections"] += [
             link(file_id, pack_id), link(pack_id, json_id), link(json_id, nid), link(nid, result_id),
-            link(file_id, nid, "content-out", "workflow-file", "content"),
+            link(file_id, nid, "content-out", "workflow-file", "String"),
             link(pack_id, json_id, "struct-out", "value-in", "struct:" + sid),
-            link(json_id, nid, "content-out", "arguments-json", "content"),
-            link(nid, result_id, "result-json", "content-in", "content"),
+            link(json_id, nid, "content-out", "arguments-json", "String"),
+            link(nid, result_id, "result-json", "content-in", "String"),
         ]
     return document

@@ -10,15 +10,15 @@ import { workflowCanvasSvg } from '../webui/static/workflow_canvas.mjs';
 function workflow() {
   return {
     schema_version: '2.0', metadata: { structs: [] },
-    input_ports: [{ name: 'file', type: 'content' }, { name: 'arguments', type: 'content' }],
-    output_ports: [{ name: 'result', type: 'content' }],
+    input_ports: [{ name: 'file', type: 'String' }, { name: 'arguments', type: 'String' }],
+    output_ports: [{ name: 'result', type: 'String' }],
     nodes: [{ id: 'input', type: 'input' }, { id: 'call', type: 'spawn_and_wait_subprocess', name: 'Run child', arguments: {} }, { id: 'output', type: 'output' }],
     connections: [
       { fromId: 'input', fromPortId: 'control-out', toId: 'call', toPortId: 'control-in', type: 'control' },
       { fromId: 'call', fromPortId: 'control-out', toId: 'output', toPortId: 'control-in', type: 'control' },
-      { fromId: 'input', fromPortId: 'workflow:file', toId: 'call', toPortId: 'workflow-file', type: 'content' },
-      { fromId: 'input', fromPortId: 'workflow:arguments', toId: 'call', toPortId: 'arguments-json', type: 'content' },
-      { fromId: 'call', fromPortId: 'result-json', toId: 'output', toPortId: 'workflow:result', type: 'content' },
+      { fromId: 'input', fromPortId: 'workflow:file', toId: 'call', toPortId: 'workflow-file', type: 'String' },
+      { fromId: 'input', fromPortId: 'workflow:arguments', toId: 'call', toPortId: 'arguments-json', type: 'String' },
+      { fromId: 'call', fromPortId: 'result-json', toId: 'output', toPortId: 'workflow:result', type: 'String' },
     ],
   };
 }
@@ -29,9 +29,9 @@ test('standalone subprocess node needs no declaration or configuration', () => {
   assert.ok(node);
   assert.equal('workflow_file' in node, false);
   assert.deepEqual(portsForNode(node).map(({ id, direction, type }) => [id, direction, type]), [
-    ['control-in', 'input', 'control'], ['workflow-file', 'input', 'content'], ['arguments-json', 'input', 'content'],
+    ['control-in', 'input', 'control'], ['workflow-file', 'input', 'String'], ['arguments-json', 'input', 'String'],
     ['control-out', 'output', 'control'], ['error-out', 'output', 'control'],
-    ['result-json', 'output', 'content'], ['error-json', 'output', 'content'],
+    ['result-json', 'output', 'String'], ['error-json', 'output', 'String'],
   ]);
 });
 
@@ -94,7 +94,7 @@ function errorBranchWorkflow() {
   doc.nodes.push({ id: 'error-output', type: 'output' });
   doc.connections.push(
     { fromId: 'call', fromPortId: 'error-out', toId: 'error-output', toPortId: 'control-in', type: 'control' },
-    { fromId: 'call', fromPortId: 'error-json', toId: 'error-output', toPortId: 'workflow:result', type: 'content' },
+    { fromId: 'call', fromPortId: 'error-json', toId: 'error-output', toPortId: 'workflow:result', type: 'String' },
   );
   return doc;
 }
@@ -109,7 +109,7 @@ test('child error branches round-trip and isolate success and error data', () =>
   assert.notEqual(scopes.nodeScopes.get('output'), scopes.nodeScopes.get('error-output'));
   for (const [target, port] of [['output', 'error-json'], ['error-output', 'result-json']]) {
     const bad = structuredClone(saved);
-    bad.connections.find((edge) => edge.toId === target && edge.type === 'content').fromPortId = port;
+    bad.connections.find((edge) => edge.toId === target && edge.type === 'String').fromPortId = port;
     assert.ok(compileLifecycles(bad).errors.some((error) => error.message.includes('数据越界')));
   }
   const svg = workflowCanvasSvg(saved, 'parent.flow');
@@ -119,12 +119,12 @@ test('child error branches round-trip and isolate success and error data', () =>
 
 test('unhandled calls keep existing linear loop bodies valid', () => {
   const doc = workflow();
-  doc.input_ports.push({ name: 'items', type: 'list-content' });
-  doc.nodes.push({ id: 'loop', type: 'foreach', arguments: { item_type: 'content' } });
+  doc.input_ports.push({ name: 'items', type: 'List<String>' });
+  doc.nodes.push({ id: 'loop', type: 'foreach', arguments: { item_type: 'String' } });
   doc.connections = doc.connections.filter((edge) => edge.type !== 'control' && edge.fromPortId !== 'result-json');
   doc.connections.push(
     { fromId: 'input', fromPortId: 'control-out', toId: 'loop', toPortId: 'control-in', type: 'control' },
-    { fromId: 'input', fromPortId: 'workflow:items', toId: 'loop', toPortId: 'list-in', type: 'list-content' },
+    { fromId: 'input', fromPortId: 'workflow:items', toId: 'loop', toPortId: 'list-in', type: 'List<String>' },
     { fromId: 'loop', fromPortId: 'loop-out', toId: 'call', toPortId: 'control-in', type: 'control' },
     { fromId: 'call', fromPortId: 'control-out', toId: 'loop', toPortId: 'loop-in', type: 'control' },
     { fromId: 'loop', fromPortId: 'control-out', toId: 'output', toPortId: 'control-in', type: 'control' },

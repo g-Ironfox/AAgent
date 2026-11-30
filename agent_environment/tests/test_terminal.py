@@ -186,7 +186,7 @@ class TerminalApiTest(unittest.TestCase):
 class TerminalBodyLimitTest(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_entrypoint_accepts_large_requests_and_rejects_over_one_mib(self):
         # Exercise the actual entrypoint guard; no external services are needed.
-        with patch("pymongo.MongoClient"), patch("redis.Redis.from_url"), patch("file_store.FileStore"):
+        with patch("pymongo.MongoClient"), patch("redis.Redis.from_url"), patch("checkpoint_store.CheckpointStore"):
             from main import request_body_guard
         from starlette.requests import Request
         from starlette.responses import Response

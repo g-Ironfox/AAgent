@@ -210,7 +210,7 @@ export function createWorkflowEditor(elements, markChanged) {
     const ports = portsForNode(node);
     const inputs = ports.filter((port) => port.direction === 'input');
     const outputs = ports.filter((port) => port.direction === 'output');
-    const symbols = { input: 'IN', output: 'OUT', router: 'R', construct_tool: 'T+', construct_message: 'M', construct_content: 'C', construct_map_content: 'MAP', construct_struct: 'S+', struct_get: 'S?', struct_update: 'S±', struct_to_json: 'S→', json_to_struct: '→S', map_content_get: 'GET', number_to_content: 'N→C', deserialize_json: 'J/', output_to_terminal: 'TERM', read_terminal_queue: 'T<', construct_list: 'L', list_append: 'L+', list_length: 'LEN', list_get: 'L[]', list_slice: 'L[:]', foreach: 'FE', while_pop: 'WP', tool: 'T', json_tool: 'J-T', local_tool: 'LT', remote_sync_tool: 'RS', remote_async_tool: 'RA', context_create: 'C+', context_read: 'CR', context_write: 'CW', session_create: 'S+', session_read: 'SR', session_write: 'SW', spawn_and_wait_subprocess: 'WF' };
+    const symbols = { input: 'IN', output: 'OUT', router: 'R', construct_tool: 'T+', construct_message: 'M', construct_content: 'C', construct_map_content: 'MAP', construct_struct: 'S+', struct_get: 'S?', struct_update: 'S±', struct_to_json: 'S→', json_to_struct: '→S', map_content_get: 'GET', number_to_content: 'N→C', deserialize_json: 'J/', output_to_terminal: 'TERM', read_terminal_queue: 'T<', construct_list: 'L', list_append: 'L+', list_length: 'LEN', list_get: 'L[]', list_slice: 'L[:]', foreach: 'FE', while_pop: 'WP', tool: 'T', json_tool: 'J-T', local_tool: 'LT', remote_sync_tool: 'RS', remote_async_tool: 'RA', context_create: 'C+', context_read: 'CR', context_write: 'CW', spawn_and_wait_subprocess: 'WF' };
     Object.assign(symbols, { function_input: 'F-IN', function_output: 'F-OUT', function_call: 'F()' });
     element.type = 'button';
     element.className = `flow-node ${node.type}${node.id === editorState.selectedId ? ' selected' : ''}`;
@@ -288,7 +288,8 @@ export function createWorkflowEditor(elements, markChanged) {
       const end = portCenter(connection.toId, connection.toPortId, 'input', connection.type);
       if (!start || !end) continue;
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('class', `connection-path ${connection.type}`);
+      path.setAttribute('class', 'connection-path');
+      path.setAttribute('data-connection-type', connection.type);
       setConnectionColor(path, connection.type, `connection-color:${connection.id}`);
       path.setAttribute('d', connectionPath(start, end));
       lifecyclePreview.decorateConnection(path, connection);
@@ -304,7 +305,8 @@ export function createWorkflowEditor(elements, markChanged) {
       const anchor = portCenter(drag.anchorNodeId, drag.anchorPortId, drag.anchorDirection, drag.type);
       if (anchor) {
         const preview = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        preview.setAttribute('class', `connection-path preview ${drag.type}`);
+        preview.setAttribute('class', 'connection-path preview');
+        preview.setAttribute('data-connection-type', drag.type);
         setConnectionColor(preview, drag.type, `connection-preview:${drag.type}`);
         preview.setAttribute('d', drag.anchorDirection === 'output' ? connectionPath(anchor, canvasPoint) : connectionPath(canvasPoint, anchor));
         paths.push(preview);

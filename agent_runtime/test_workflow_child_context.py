@@ -12,8 +12,8 @@ from workflow_parser import parse_workflow
 from workflow_validator import validate_workflow
 
 
-INPUTS = [{"name": "context_id", "type": "content"}, {"name": "items", "type": "list-content"}]
-OUTPUTS = [{"name": "items", "type": "list-content"}]
+INPUTS = [{"name": "context_id", "type": "String"}, {"name": "items", "type": "List<String>"}]
+OUTPUTS = [{"name": "items", "type": "List<String>"}]
 
 
 def node(node_id, kind, **arguments):
@@ -47,50 +47,50 @@ def graph(name, body, connections):
 def wrapper(name, child):
     return graph(name, [call_node(child)], [
         control("input", "call"), control("call", "output"),
-        data("input", "workflow:context_id", "call", "workflow:context_id", "content"),
-        data("input", "workflow:items", "call", "workflow:items", "list-content"),
-        data("call", "workflow:items", "output", "workflow:items", "list-content"),
+        data("input", "workflow:context_id", "call", "workflow:context_id", "String"),
+        data("input", "workflow:items", "call", "workflow:items", "List<String>"),
+        data("call", "workflow:items", "output", "workflow:items", "List<String>"),
     ])
 
 
 def leaf(pop_position=None, fail=False):
-    body = [node("read", "context_read", value_type="list-content")]
-    edges = [control("input", "read"), data("input", "workflow:context_id", "read", "context-id", "content")]
+    body = [node("read", "context_read", value_type="List<String>")]
+    edges = [control("input", "read"), data("input", "workflow:context_id", "read", "context-id", "String")]
     if pop_position is None:
         body += [node("item", "construct_content", append_items=[{"type": "fixed", "value": "child"}]),
-                 node("append", "list_append", item_type="content", position="end"),
-                 node("write", "context_write", value_type="list-content")]
+                 node("append", "list_append", item_type="String", position="end"),
+                 node("write", "context_write", value_type="List<String>")]
         edges += [control("read", "item"), control("item", "append"), control("append", "write"),
-                  data("read", "value-out", "append", "list-in", "list-content"),
-                  data("item", "content-out", "append", "item-in", "content"),
-                  data("input", "workflow:context_id", "write", "context-id", "content"),
-                  data("append", "list-out", "write", "value-in", "list-content")]
+                  data("read", "value-out", "append", "list-in", "List<String>"),
+                  data("item", "content-out", "append", "item-in", "String"),
+                  data("input", "workflow:context_id", "write", "context-id", "String"),
+                  data("append", "list-out", "write", "value-in", "List<String>")]
         previous = "write"
     else:
-        body += [node("pop", "while_pop", value_type="list-content", position=pop_position),
+        body += [node("pop", "while_pop", value_type="List<String>", position=pop_position),
                  node("body", "construct_content", append_items=[{"type": "fixed", "value": ""}])]
         edges += [control("read", "pop"), control("pop", "body", "loop-out"), control("body", "pop", input_port="loop-in"),
-                  data("input", "workflow:context_id", "pop", "context-id", "content")]
+                  data("input", "workflow:context_id", "pop", "context-id", "String")]
         previous = "pop"
     # A child-owned Context must be cleaned separately from the ancestor Context.
-    body.append(node("local", "context_create", value_type="list-content", context_id="child-local"))
-    edges += [control(previous, "local"), data("read", "value-out", "local", "initial-value", "list-content")]
-    body.append(node("final", "context_read", value_type="list-content", context_id_source="fixed",
+    body.append(node("local", "context_create", value_type="List<String>", context_id="child-local"))
+    edges += [control(previous, "local"), data("read", "value-out", "local", "initial-value", "List<String>")]
+    body.append(node("final", "context_read", value_type="List<String>", context_id_source="fixed",
                      context_id="missing" if fail else "root-list"))
     edges += [control("local", "final"), control("final", "output"),
-              data("final", "value-out", "output", "workflow:items", "list-content")]
+              data("final", "value-out", "output", "workflow:items", "List<String>")]
     return graph("Leaf", body, edges)
 
 
 def root(child):
-    return graph("Root", [node("create", "context_create", value_type="list-content", context_id="root-list"),
-                          call_node(child), node("after", "context_read", value_type="list-content")], [
+    return graph("Root", [node("create", "context_create", value_type="List<String>", context_id="root-list"),
+                          call_node(child), node("after", "context_read", value_type="List<String>")], [
         control("input", "create"), control("create", "call"), control("call", "after"), control("after", "output"),
-        data("input", "workflow:items", "create", "initial-value", "list-content"),
-        data("create", "context-id", "call", "workflow:context_id", "content"),
-        data("input", "workflow:items", "call", "workflow:items", "list-content"),
-        data("create", "context-id", "after", "context-id", "content"),
-        data("after", "value-out", "output", "workflow:items", "list-content"),
+        data("input", "workflow:items", "create", "initial-value", "List<String>"),
+        data("create", "context-id", "call", "workflow:context_id", "String"),
+        data("input", "workflow:items", "call", "workflow:items", "List<String>"),
+        data("create", "context-id", "after", "context-id", "String"),
+        data("after", "value-out", "output", "workflow:items", "List<String>"),
     ])
 
 

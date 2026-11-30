@@ -27,6 +27,16 @@ with patch.dict(sys.modules, {"tools.tool": fake_tool_module}):
 
 
 class WorkspaceToolsTest(unittest.TestCase):
+    def setUp(self):
+        from workflow_nodes import current_workflow_process
+
+        self.process = WorkflowProcess(
+            process_id="p1", process_type="workflow", status="running",
+            workspace_id="workspace-1", _workspace_token="secret",
+        )
+        token = current_workflow_process.set(self.process)
+        self.addCleanup(current_workflow_process.reset, token)
+
     def response(self, payload, status_code=200):
         response = Mock()
         response.ok = status_code < 400
@@ -52,8 +62,8 @@ class WorkspaceToolsTest(unittest.TestCase):
         })
 
     def test_main_candidate_tool_reads_with_acl_and_never_writes(self):
-        current = {"name": "example-main.flow", "content": "{}", "revision": 3}
-        expected = {"status": "rejected", "content": "", "error": "test", "name": current["name"], "revision": 3}
+        current = {"name": "example-main.flow", "string": "{}", "revision": 3}
+        expected = {"status": "rejected", "string": "", "error": "test", "name": current["name"], "revision": 3}
         with patch.object(workspace_tools, "_request", return_value=current) as request, \
                 patch("workflow_evolution.prepare_main_update", return_value=expected) as prepare:
             actual = workspace_tools.prepare_workspace_main_update("main/id", 3, "candidate")
@@ -66,9 +76,9 @@ class WorkspaceToolsTest(unittest.TestCase):
         with patch.object(workspace_tools.requests, "request") as request:
             request.side_effect = [
                 self.response({"items": [], "revision": 4}),
-                self.response({"file_id": "a/b", "name": "note", "content": "x", "revision": 3}),
-                self.response({"file_id": "new", "name": "note", "content": "x", "revision": 1}),
-                self.response({"file_id": "a/b", "name": "note", "content": "y", "revision": 4}),
+                self.response({"file_id": "a/b", "name": "note", "string": "x", "revision": 3}),
+                self.response({"file_id": "new", "name": "note", "string": "x", "revision": 1}),
+                self.response({"file_id": "a/b", "name": "note", "string": "y", "revision": 4}),
                 self.response({"deleted": True, "file_id": "a/b"}),
             ]
 
@@ -78,11 +88,15 @@ class WorkspaceToolsTest(unittest.TestCase):
             workspace_tools.update_workspace_file("a/b", "note", "y", 3)
             workspace_tools.delete_workspace_file("a/b", 4)
 
-            self.assertEqual(request.call_args_list[0].args[:2], ("GET", "http://workspace.test/api/files"))
-            self.assertEqual(request.call_args_list[1].args[:2], ("GET", "http://workspace.test/api/files/a%2Fb"))
-            self.assertEqual(request.call_args_list[2].kwargs["json"], {"name": "note", "content": "x"})
+            self.assertEqual(request.call_args_list[0].args[:2], (
+                "GET", "http://workspace.test/api/workspaces/workspace-1/files",
+            ))
+            self.assertEqual(request.call_args_list[1].args[:2], (
+                "GET", "http://workspace.test/api/workspaces/workspace-1/files/a%2Fb",
+            ))
+            self.assertEqual(request.call_args_list[2].kwargs["json"], {"name": "note", "string": "x"})
             self.assertEqual(request.call_args_list[3].kwargs["json"], {
-                "name": "note", "content": "y", "revision": 3,
+                "name": "note", "string": "y", "revision": 3,
             })
             self.assertEqual(request.call_args_list[4].kwargs["params"], {"revision": 4})
 
@@ -98,7 +112,7 @@ class WorkspaceToolsTest(unittest.TestCase):
         with patch.object(workspace_tools.requests, "request") as request:
             request.side_effect = [self.response(payload) for payload in payloads]
             results = [
-                registered["workspace.list_checkpoints"](before_seq=9, limit=2, file_id="a/b"),
+                registered["workspace.list_checkpoints"](before_seq=9, limit=2),
                 registered["workspace.checkpoint_tree"](),
                 registered["workspace.checkpoint_diff"](seq=4),
                 registered["workspace.create_checkpoint"](name="snapshot"),
@@ -106,14 +120,14 @@ class WorkspaceToolsTest(unittest.TestCase):
             ]
         self.assertEqual(results, payloads)
         self.assertEqual([call.args for call in request.call_args_list], [
-            ("GET", "http://workspace.test/api/files/checkpoints"),
-            ("GET", "http://workspace.test/api/files/checkpoints/tree"),
-            ("GET", "http://workspace.test/api/files/checkpoints/4/diff"),
-            ("POST", "http://workspace.test/api/files/checkpoints"),
-            ("POST", "http://workspace.test/api/files/checkpoints/4/restore"),
+            ("GET", "http://workspace.test/api/workspaces/workspace-1/checkpoints"),
+            ("GET", "http://workspace.test/api/workspaces/workspace-1/checkpoints/tree"),
+            ("GET", "http://workspace.test/api/workspaces/workspace-1/checkpoints/4/diff"),
+            ("POST", "http://workspace.test/api/workspaces/workspace-1/checkpoints"),
+            ("POST", "http://workspace.test/api/workspaces/workspace-1/checkpoints/4/restore"),
         ])
         self.assertEqual(request.call_args_list[0].kwargs["params"], {
-            "before_seq": 9, "limit": 2, "file_id": "a/b",
+            "before_seq": 9, "limit": 2,
         })
         self.assertEqual(request.call_args_list[3].kwargs["json"], {"name": "snapshot"})
 
@@ -209,10 +223,6 @@ class WorkspaceToolsTest(unittest.TestCase):
                 workspace_tools.update_workspace_file("file-1", "note", "new", 2)
 
     def test_workflow_requests_automatically_carry_process_credentials(self):
-        from workflow_nodes import current_workflow_process
-
-        token = current_workflow_process.set(WorkflowProcess(process_id="p1", process_type="workflow", status="running", _workspace_token="secret"))
-        self.addCleanup(current_workflow_process.reset, token)
         with patch.object(workspace_tools.requests, "request") as request:
             request.return_value = self.response({"error": "file read permission denied"}, status_code=403)
             with self.assertRaisesRegex(RuntimeError, "HTTP 403"):

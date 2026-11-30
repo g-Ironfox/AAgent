@@ -19,13 +19,13 @@ docker compose --profile benchmark run --rm --no-deps benchmark_worker smoke
 
 `download` 只下载 JSON、PDDL 和预生成的 TextWorld 文件，跳过视觉检测器和预训练模型，后续复用数据卷。`smoke` 执行一次真实 reset 和 look，无需模型或后端。
 
-`docs/examples/alfworld-look.flow` 为固定执行 look 的通信示例。模型流程可用以下脚本生成，再导入 WebUI 工作区：
+`docs/examples/alfworld-look.flow` 为固定执行 look 的通信示例。模型流程可用以下脚本生成，再导入 WebUI 检查点：
 
 ```powershell
 python scripts/build_alfworld_workflow.py --model-id <模型ID> --output tmp/alfworld-agent.flow
 ```
 
-模型 ID 与工作区 Workflow 文件 ID 不同。模型凭证仍由现有 Agent 使用。生成流程保留完整多轮 Context，收到 done 时退出。
+模型 ID 与 checkpoint 中的 Workflow 文件 ID 不同。模型凭证仍由现有 Agent 使用。生成流程保留完整多轮 Context，收到 done 时退出。
 
 最小 ReAct 示例可直接导入 `docs/examples/alfworld-react.flow`，将 `decide` 节点的模型占位符替换为已启用的模型 ID；也可以生成已绑定模型的版本：
 
@@ -40,11 +40,13 @@ python scripts/build_alfworld_workflow.py --react --model-id <模型ID> --output
 `main.py` 保留 download / smoke / run 子命令。以下命令绕过 benchmark 队列，直接调用已有后端，结果写到宿主机文件：
 
 ```powershell
-docker compose --profile benchmark run --rm --no-deps --entrypoint python -v ./data/alfworld/results:/results benchmark_worker -m alfworld_runner.main run --workflow-file-id <工作区文件ID> --episodes 1 --max-steps 2
+docker compose --profile benchmark run --rm --no-deps --entrypoint python -v ./data/alfworld/results:/results benchmark_worker -m alfworld_runner.main run --checkpoint-seq <检查点序号> --workflow-file-id <检查点内文件ID> --episodes 1 --max-steps 2
 ```
 
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
+| --checkpoint-seq | ALFWORLD_CHECKPOINT_SEQ | 源 Checkpoint 序号（必填） |
+| --workflow-file-id | ALFWORLD_WORKFLOW_FILE_ID | 源 Checkpoint 内的 Workflow 文件 ID（必填） |
 | --split | valid_unseen | train / valid_seen / valid_unseen |
 | --episodes | 1 | 顺序运行的 episode 数，不能超过 split 游戏数量 |
 | --max-steps | 50 | 每轮动作上限 |
@@ -77,7 +79,7 @@ Workflow 必须通过 `output_to_terminal` 返回：
 
 `episode_id` 与 `step` 必须回传当前观察的值。非 JSON 的普通终端输出和 `type` 不是 `action` 的输出会被跳过，格式错误的动作会终止评测。每执行一次环境动作，下一条观察的步号加一。输入队列一次可能返回多条消息；当前运行器每次只等待一个动作，示例按单个待处理观察工作。
 
-每个 episode 使用独立终端，输出按游标顺序读取。自定义流程应由单个 Workflow 顺序写出动作，并在收到 `done=true` 时退出。异常时运行器会尽力发送 `reason=runner_error` 的结束观察；现有 HTTP API 没有强制取消进程接口，无法保证错误流程会主动退出。
+每个 episode 使用独立终端和独立临时 workspace，workspace 从同一个源 checkpoint fork；输出按游标顺序读取。自定义流程应由单个 Workflow 顺序写出动作，并在收到 `done=true` 时退出。异常时运行器会尽力发送 `reason=runner_error` 的结束观察；现有 HTTP API 没有强制取消进程接口，无法保证错误流程会主动退出。
 
 ## 测试
 
@@ -91,4 +93,4 @@ python -m unittest discover -s agent_runtime -p test_alfworld_workflow.py
 
 ## 三段工作流与经验迭代
 
-需要固定引导、异常时逐版本回退和跨 episode 经验学习时，可使用 [ALFWorld 三段工作流](../docs/examples/alfworld-agent/README.md)。执行 `python scripts/install_alfworld_workflows.py --model YOUR_MODEL_ID --install` 一次安装并绑定权限，在 Benchmark 中选择返回的 bootstrap 文件 ID，inputs 填 `{}`。引导负责终端收发，主流程逐轮返回动作；runner 会等待结束后的经验迭代完成再开始下一轮。
+需要固定引导、异常时逐版本回退和跨 episode 经验学习时，可使用 [ALFWorld 三段工作流](../docs/examples/alfworld-agent/README.md)。执行 `python scripts/install_alfworld_workflows.py --model YOUR_MODEL_ID --install` 一次安装并绑定权限，在 Benchmark 中选择返回的 checkpoint 序号及 bootstrap 文件 ID，inputs 填 `{}`。引导负责终端收发，主流程逐轮返回动作；runner 会等待结束后的经验迭代完成再开始下一轮。

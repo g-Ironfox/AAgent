@@ -19,7 +19,7 @@ test('ReAct example preserves every connection through editor import and export'
   assert.ok(state.connections.every((edge) => isValidConnection(edge, state.nodes)));
   for (const id of ['turn_count', 'build_count']) {
     assert.ok(state.connections.some((edge) => edge.fromId === id
-      && edge.fromPortId === 'length-out' && edge.type === 'number'));
+      && edge.fromPortId === 'length-out' && edge.type === 'Int'));
   }
   const saved = workflowSnapshot();
   assert.equal(loadSnapshot(saved), true);

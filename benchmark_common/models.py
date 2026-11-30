@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class JobConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     name: str = Field(default="ALFWorld evaluation", min_length=1, max_length=120)
+    checkpoint_seq: int = Field(ge=1, strict=True)
     workflow_file_id: str = Field(min_length=1, max_length=200)
     split: Literal["train", "valid_seen", "valid_unseen"] = "valid_unseen"
     episodes: int = Field(default=1, ge=1, le=10000, strict=True)

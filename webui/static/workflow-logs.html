@@ -16,7 +16,7 @@
     </a>
     <nav class="page-nav" aria-label="页面导航">
       <a href="/terminal.html">终端</a>
-      <a href="/workspace">工作区</a><a href="/workspace/replay">检查点</a>
+      <a href="/workspace">检查点编辑</a><a href="/workspace/replay">检查点树</a>
       <a class="active" href="/logs" aria-current="page">日志</a><a href="/scheduler">调度</a>
     </nav>
     <div class="log-actions"><span id="refreshState" role="status">正在同步</span>
@@ -31,10 +31,15 @@
       <label><span>状态</span><select id="statusFilter"><option value="all">全部状态</option><option value="ready">就绪</option><option value="running">运行中</option><option value="blocked">已挂起</option><option value="waiting_for_input">等待输入</option><option value="terminated">已终止</option><option value="completed">已完成</option><option value="failed">失败</option><option value="lost">运行状态丢失</option></select></label>
       <label><span>进程类型</span><select id="typeFilter"><option value="all">全部进程</option><option value="workflow">工作流进程</option><option value="terminal">终端进程</option></select></label>
       <label class="log-search"><span>搜索</span><input id="searchInput" type="search" placeholder="进程 ID、工作流名称或事件" autocomplete="off"></label>
-      <label><span>自动刷新</span><select id="interval"><option value="2000">2 秒</option><option value="5000" selected>5 秒</option><option value="10000">10 秒</option><option value="0">关闭</option></select></label>
+      <label><span>自动刷新</span><select id="interval"><option value="2000">2 秒</option><option value="5000">5 秒</option><option value="10000" selected>10 秒</option><option value="0">关闭</option></select></label>
     </section>
     <div id="warning" class="logs-warning" role="alert" hidden></div>
     <section id="logList" class="log-list" aria-live="polite"></section>
+    <nav id="pagination" class="log-pagination" aria-label="日志分页">
+      <label><span>每页</span><select id="pageSize"><option value="10">10 条</option><option value="25" selected>25 条</option><option value="50">50 条</option><option value="100">100 条</option></select></label>
+      <span id="pageInfo" role="status">第 1 / 1 页</span>
+      <div class="page-buttons"><button id="previousPage" type="button" aria-label="上一页" title="上一页" disabled>上一页</button><button id="nextPage" type="button" aria-label="下一页" title="下一页" disabled>下一页</button></div>
+    </nav>
     <div id="emptyState" class="empty-state" hidden>没有符合条件的进程记录</div>
   </main>
   <script type="module" src="/workflow-logs.js"></script>

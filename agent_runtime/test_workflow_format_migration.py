@@ -100,7 +100,7 @@ class WorkflowFormatMigrationTest(unittest.TestCase):
             payload = write.call_args.kwargs["json"]
             self.assertEqual(payload["revision"], 7)
             self.assertEqual(payload["name"], "parent.flow")
-            self.assertNotIn("workflow_nodes", json.loads(payload["content"]))
+            self.assertNotIn("workflow_nodes", json.loads(payload["string"]))
 
     def test_removed_manager_option_is_rejected_without_network_requests(self):
         with patch("sys.stderr", new_callable=io.StringIO), \

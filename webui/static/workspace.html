@@ -4,27 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>AAgent 工作区</title>
+  <title>AAgent 检查点</title>
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/workspace.css">
   <link rel="stylesheet" href="/css/workspace-workflow.css">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="AAgent 工作区"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name"><strong>AAgent</strong><small>WORKSPACE</small></span></a>
+    <a class="brand" href="/" aria-label="AAgent 检查点"><span class="brand-mark" aria-hidden="true">A</span><span class="brand-name"><strong>AAgent</strong><small>CHECKPOINT</small></span></a>
     <div class="top-actions">
       <nav class="page-nav" aria-label="页面导航">
-        <a href="/terminal.html">终端</a><a class="active" href="/workspace" aria-current="page">工作区</a>
-        <a href="/workspace/replay">检查点</a>
+        <a href="/terminal.html">终端</a><a class="active" href="/workspace" aria-current="page">检查点编辑</a>
+        <a href="/workspace/replay">检查点树</a>
         <a href="/logs">日志</a><a href="/scheduler">调度</a>
       </nav>
-      <div class="workspace-state" aria-live="polite"><span>工作区</span><strong id="fileCount">读取中</strong></div>
+      <div class="workspace-state" aria-live="polite"><span>检查点</span><strong id="fileCount">读取中</strong></div>
     </div>
   </header>
   <main class="workspace-main">
     <section class="workspace-layout" aria-label="工作区">
       <aside class="file-sidebar" aria-label="文件列表">
-        <header class="sidebar-heading"><div><p>WORKSPACE</p><h1>工作区</h1></div><div class="sidebar-tools"><button id="checkpointButton" class="checkpoint-button" type="button" title="创建工作区检查点">创建检查点</button><button id="restoreButton" class="checkpoint-button" type="button" title="从检查点恢复工作区">恢复</button><button id="createButton" class="create-button" type="button" title="新建文件" aria-label="新建文件">+</button></div></header>
+        <header class="sidebar-heading"><div><p>CHECKPOINT</p><h1>检查点</h1></div><div class="sidebar-tools"><button id="checkpointButton" class="checkpoint-button" type="button" title="新建空检查点">新建</button><button id="restoreButton" class="checkpoint-button" type="button" title="从当前检查点 fork 子检查点">Fork</button><button id="createButton" class="create-button" type="button" title="在检查点中新建文件" aria-label="新建文件">+</button></div></header>
+        <label class="file-search"><span class="sr-only">选择检查点</span><select id="checkpointSelect" class="checkpoint-select" aria-label="选择检查点"></select></label>
         <label class="file-search"><span class="sr-only">搜索文件</span><input id="searchInput" type="search" placeholder="搜索文件名" autocomplete="off"></label>
         <div id="fileList" class="file-list" aria-live="polite"></div>
       </aside>
@@ -54,6 +55,6 @@
       </section>
     </section>
   </main>
-  <script type="module" src="/workspace.js?v=7"></script>
+  <script type="module" src="/workspace.js?v=8"></script>
 </body>
 </html>

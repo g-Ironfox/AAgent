@@ -96,6 +96,9 @@ class SchedulerTest(unittest.TestCase):
         build_process.return_value = process
         event = {
             'type': 'create_process',
+            'process_id': 'root-1',
+            'workspace_id': 'workspace-1',
+            'checkpoint_seq': 7,
             'workflow_content': '{"schema_version":"2.0"}',
             'workflow_file_id': 'file-1',
             'workflow_name': 'root.flow',
@@ -112,6 +115,7 @@ class SchedulerTest(unittest.TestCase):
         build_process.assert_called_once_with(
             {'schema_version': '2.0'}, {'prompt': 'hello'}, 'file-1', 'root.flow',
             'public-terminal', event['workflow_permissions'],
+            process_id='root-1', workspace_id='workspace-1', checkpoint_seq=7,
         )
         create_process.assert_called_once_with(process)
 
@@ -119,7 +123,7 @@ class SchedulerTest(unittest.TestCase):
     @patch('main.enqueue_terminal_input')
     def test_terminal_event_buffers_its_content(self, enqueue, sync):
         client = Mock()
-        event = {'type': 'terminal_message', 'terminal_id': 'public-terminal', 'content': 'hello'}
+        event = {'type': 'terminal_message', 'terminal_id': 'public-terminal', 'string': 'hello'}
         main.handle_external_event(client, json.dumps(event))
         enqueue.assert_called_once_with(client, 'public-terminal', 'hello')
         sync.assert_called_once_with(enqueue.return_value)

@@ -40,7 +40,9 @@ MONGO_PASS = os.getenv('MONGO_PASS', '')
 _mongo_client = None
 _process_log_collection = None
 logger = logging.getLogger(__name__)
-SCHEDULER_TIME_SLICE_MS = 500
+SCHEDULER_TIME_SLICE_MS = int(os.getenv('SCHEDULER_TIME_SLICE_MS', '500'))
+PROCESS_LOG_EVENT_LIMIT = 100
+PROCESS_LOG_NODE_LIMIT = 200
 
 
 def _get_process_log_collection():
@@ -138,6 +140,9 @@ def handle_external_event(client, raw_event: str) -> None:
                 event["workflow_name"],
                 event["terminal_id"],
                 event.get("workflow_permissions"),
+                process_id=event.get("process_id"),
+                workspace_id=event.get("workspace_id"),
+                checkpoint_seq=event.get("checkpoint_seq"),
             )
             create_process(process)
             return
@@ -201,7 +206,7 @@ def wake_process(process_id: str, source_process_id: str, event_kind: str) -> Pr
 def _sync_process_observability(process: Process) -> None:
     """Redis is authoritative; observability failures never change execution state."""
     try:
-        node_trace = copy.deepcopy(process.node_trace)
+        node_trace = copy.deepcopy(process.node_trace[-PROCESS_LOG_NODE_LIMIT:])
         for entry in node_trace:
             for field in ('started_at', 'finished_at'):
                 if entry.get(field):
@@ -214,13 +219,13 @@ def _sync_process_observability(process: Process) -> None:
             'invocation_id': process.invocation_id,
             'call_stack': copy.deepcopy(process.call_stack),
             'wait_for': process.wait_for,
-            'events': copy.deepcopy(process.events),
+            'events': copy.deepcopy(process.events[-PROCESS_LOG_EVENT_LIMIT:]),
             'input': process.input,
             'output': process.result,
             'parent_process_id': process.parent_process_id,
             'root_process_id': process.root_process_id,
             'workflow_name': process.workflow_name,
-            'nodes': node_trace,
+            'nodes': node_trace[-PROCESS_LOG_NODE_LIMIT:],
             'active_duration_ms': process.active_duration_ms,
             'observed_at': datetime.now(timezone.utc),
             'current_node_id': process.current_node_id,
@@ -291,6 +296,9 @@ def terminate_process(process_id: str) -> Process:
             _cleanup_process_contexts(process)
         _sync_process_observability(process)
     process = read_process(process_id)
+    if process.is_root and process.status in TERMINAL_STATUSES:
+        from workspace_client import finalize_process_workspace
+        finalize_process_workspace(process)
     _sync_related_process_logs(process.parent_process_id)
     return process
 
@@ -301,7 +309,11 @@ def kill_process(process_id: str) -> Process:
         if process.process_type == 'workflow':
             _cleanup_process_contexts(process)
         _sync_process_observability(process)
-    return read_process(process_id)
+    process = read_process(process_id)
+    if process.is_root and process.status in TERMINAL_STATUSES:
+        from workspace_client import finalize_process_workspace
+        finalize_process_workspace(process)
+    return process
 
 
 def _resume_subprocess(process: WorkflowProcess, workflow_map: list[dict]) -> None:
@@ -604,6 +616,9 @@ def Executor(process_id: str) -> Process:
     if committed.status in TERMINAL_STATUSES:
         # Include Contexts created by an in-flight node after cancellation.
         _cleanup_process_contexts(process)
+    if committed.is_root and committed.status in TERMINAL_STATUSES:
+        from workspace_client import finalize_process_workspace
+        finalize_process_workspace(committed)
     if committed.execution_id == process.execution_id and committed.status == process.status:
         _sync_process_observability(committed)
         _sync_related_process_logs(

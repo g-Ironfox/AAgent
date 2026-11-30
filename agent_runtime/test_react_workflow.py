@@ -116,7 +116,7 @@ class ReactHumanInLoopProcessTest(unittest.TestCase):
         self.reply(waiting, "Rejected: inspect the logs before retrying")
         waiting = self.assert_waiting(process["process_id"], 2)
         second_history = self.model.call_args_list[1].args[0]
-        self.assertEqual([(m["role"], m["content"]) for m in second_history[1:]], [
+        self.assertEqual([(m["role"], m["string"]) for m in second_history[1:]], [
             ("user", "Investigate the failing job"),
             ("assistant", "Proposal 1"),
             ("user", "Rejected: inspect the logs before retrying"),
@@ -176,7 +176,7 @@ class ReactHumanInLoopProcessTest(unittest.TestCase):
         self.assertEqual(messages[-2], {"role": "assistant", "content": "", "reasoning_content": "Need the file contents", "tool_calls": [call]})
         self.assertEqual(messages[-1]["role"], "tool")
         self.assertEqual(messages[-1]["tool_call_id"], "call_1")
-        self.assertEqual(json.loads(messages[-1]["content"]), {"items": [], "revision": 1})
+        self.assertEqual(json.loads(messages[-1]["string"]), {"items": [], "revision": 1})
         self.reply(waiting, "DONE")
         self.assertEqual(main.read_process(process["process_id"]).status, "completed")
         self.execute.assert_called_once()
@@ -191,8 +191,8 @@ class ReactHumanInLoopProcessTest(unittest.TestCase):
         self.execute.assert_not_called()
         result = self.model.call_args.args[0][-1]
         self.assertEqual(result["tool_call_id"], "call_1")
-        self.assertIn("Rejected by human", result["content"])
-        self.assertIn("inspect another file first", result["content"])
+        self.assertIn("Rejected by human", result["string"])
+        self.assertIn("inspect another file first", result["string"])
         self.reply(waiting, "DONE")
 
     def test_approval_is_exact_and_cannot_execute_from_normal_feedback(self):
@@ -214,7 +214,7 @@ class ReactHumanInLoopProcessTest(unittest.TestCase):
         waiting = self.assert_waiting(process["process_id"], 2)
         observation = self.model.call_args.args[0][-1]
         self.assertEqual(observation["tool_call_id"], "call_1")
-        self.assertEqual(json.loads(observation["content"])["error"]["message"], "provider unavailable")
+        self.assertEqual(json.loads(observation["string"])["error"]["message"], "provider unavailable")
         self.reply(waiting, "DONE")
         self.assertEqual(main.read_process(process["process_id"]).status, "completed")
 
@@ -226,7 +226,7 @@ class ReactHumanInLoopProcessTest(unittest.TestCase):
         self.reply(waiting, "APPROVE")
         self.assert_waiting(process["process_id"], 2)
         self.execute.assert_not_called()
-        error = json.loads(self.model.call_args.args[0][-1]["content"])["error"]
+        error = json.loads(self.model.call_args.args[0][-1]["string"])["error"]
         self.assertIn("JSON object", error["message"])
 
     def test_batch_records_all_results_in_order_before_next_completion(self):
@@ -248,8 +248,8 @@ class ReactHumanInLoopProcessTest(unittest.TestCase):
         self.assertEqual(messages[-3]["tool_calls"], calls)
         self.assertEqual([item["role"] for item in messages[-3:]], ["assistant", "tool", "tool"])
         self.assertEqual([item["tool_call_id"] for item in messages[-2:]], ["call_first", "call_second"])
-        self.assertEqual(json.loads(messages[-2]["content"]), {"items": [], "revision": 1})
-        self.assertIn("Skip the second source", messages[-1]["content"])
+        self.assertEqual(json.loads(messages[-2]["string"]), {"items": [], "revision": 1})
+        self.assertIn("Skip the second source", messages[-1]["string"])
         self.execute.assert_called_once()
         self.reply(waiting, "DONE")
         self.assertEqual(main.read_process(process["process_id"]).status, "completed")

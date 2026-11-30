@@ -40,14 +40,15 @@ export function submitTerminal(content, terminalId) {
   });
 }
 
-export function fetchProcessWorkflowOptions() {
-  return request('/api/processes/workflow-options');
+export function fetchProcessWorkflowOptions(checkpointSeq) {
+  const query = checkpointSeq == null ? '' : '?checkpoint_seq=' + encodeURIComponent(checkpointSeq);
+  return request('/api/processes/workflow-options' + query);
 }
 
-export function createProcess(workflowFileId, terminalId, inputs) {
+export function createProcess(checkpointSeq, workflowFileId, terminalId, inputs) {
   return request('/api/processes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ workflow_file_id: workflowFileId, terminal_id: terminalId, inputs }),
+    body: JSON.stringify({ checkpoint_seq: checkpointSeq, workflow_file_id: workflowFileId, terminal_id: terminalId, inputs }),
   }, 30000);
 }

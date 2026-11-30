@@ -9,7 +9,7 @@ import { bindStructureInspector } from './static/workflow/inspector/structure.js
 import { workflowCanvasSvg } from '../webui/static/workflow_canvas.mjs';
 import { loadSnapshot, state, workflowSnapshot } from './static/workflow/domain/serialization.js';
 
-function fixture(valueType = 'list-content') {
+function fixture(valueType = 'List<String>') {
   const workflow = {
     schema_version: '2.0', name: 'list_slice', metadata: { structs: [], tools: [] },
     input_ports: [{ name: 'items', type: valueType }], output_ports: [{ name: 'items', type: valueType }],
@@ -31,12 +31,12 @@ function fixture(valueType = 'list-content') {
 
 test('list_slice ports preserve the selected list type and expose optional numeric bounds', () => {
   const node = createNode('list_slice', []);
-  assert.equal(node.value_type, 'list-content');
+  assert.equal(node.value_type, 'List<String>');
   assert.deepEqual(portsForNode(node).map(({ id, type }) => [id, type]), [
-    ['control-in', 'control'], ['list-in', 'list-content'], ['start-in', 'number'], ['stop-in', 'number'], ['step-in', 'number'],
-    ['control-out', 'control'], ['list-out', 'list-content'],
+    ['control-in', 'control'], ['list-in', 'List<String>'], ['start-in', 'Int'], ['stop-in', 'Int'], ['step-in', 'Int'],
+    ['control-out', 'control'], ['list-out', 'List<String>'],
   ]);
-  for (const valueType of ['list-content', 'list-message']) {
+  for (const valueType of ['List<String>', 'List<Int>']) {
     node.value_type = valueType;
     assert.equal(portsForNode(node).find((port) => port.id === 'list-out').type, valueType);
   }
@@ -44,7 +44,7 @@ test('list_slice ports preserve the selected list type and expose optional numer
 
 test('typed list_slice snapshots survive save and reload and validate in the agent', () => {
   const valid = [];
-  for (const valueType of ['list-content', 'list-message']) {
+  for (const valueType of ['List<String>', 'List<Int>']) {
     const workflow = fixture(valueType);
     assert.equal(loadSnapshot(workflow), true);
     assert.equal(state.connections.every((edge) => isValidConnection(edge, state.nodes)), true);
@@ -107,16 +107,17 @@ test('list_slice is available in the node library and canvas contracts', () => {
   const html = readFileSync(new URL('./static/workflow_edit.html', import.meta.url), 'utf8');
   assert.match(html, /data-add-node="list_slice"/);
   assert.match(html, /id="list_sliceInspectorTemplate"/);
-  assert.match(html, /value="list-message"/);
+  assert.match(html, /value="List&lt;String&gt;"/);
+  assert.match(html, /value="List&lt;Int&gt;"/);
 });
 
 
 test('switching each slice source removes only its own edge and validates fixed input', () => {
   const workflow = fixture();
   for (const name of ['start', 'stop', 'step']) {
-    workflow.input_ports.push({ name, type: 'number' });
-    workflow.nodes[0].workflowPorts.push({ id: `workflow:${name}`, name, type: 'number' });
-    workflow.connections.push({ id: name, fromId: 'input', fromPortId: `workflow:${name}`, toId: 'slice', toPortId: `${name}-in`, type: 'number' });
+    workflow.input_ports.push({ name, type: 'Int' });
+    workflow.nodes[0].workflowPorts.push({ id: `workflow:${name}`, name, type: 'Int' });
+    workflow.connections.push({ id: name, fromId: 'input', fromPortId: `workflow:${name}`, toId: 'slice', toPortId: `${name}-in`, type: 'Int' });
   }
   assert.equal(loadSnapshot(workflow), true);
   const node = state.nodes.find((item) => item.id === 'slice');
@@ -183,7 +184,7 @@ test('slice inspector offers independent inputs and canvas renders connected por
   }
   const workflow = fixture();
   Object.assign(workflow.nodes[1].arguments, { start_source: 'fixed', start: 1, step_source: 'fixed', step: 2 });
-  workflow.connections.push({ id: 'stop', fromId: 'input', fromPortId: 'workflow:stop', toId: 'slice', toPortId: 'stop-in', type: 'number' });
+  workflow.connections.push({ id: 'stop', fromId: 'input', fromPortId: 'workflow:stop', toId: 'slice', toPortId: 'stop-in', type: 'Int' });
   const svg = workflowCanvasSvg(workflow);
   assert.doesNotMatch(svg, />start-in</);
   assert.doesNotMatch(svg, />step-in</);

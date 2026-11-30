@@ -9,9 +9,11 @@
 .contract-group-title { color:var(--muted); font-size:9px; }
 .port-contract { min-height:36px; padding:6px 9px; display:grid; grid-template-columns:6px minmax(0,1fr) auto; align-items:center; gap:9px; border:1px solid var(--line); background:var(--surface); }
 .port-swatch { width:6px; height:24px; }
-.port-swatch.control { background:var(--green); }
-.port-swatch.content { background:var(--blue); }
-.port-swatch.list-content { background:var(--workflow-list-content); }
+.port-swatch[data-port-type="control"] { background:var(--green); }
+.port-swatch[data-port-type="String"] { background:var(--blue); }
+.port-swatch[data-port-type="Int"],.port-swatch[data-port-type="List<Int>"] { background:#147d78; }
+.port-swatch[data-port-type="Map<String>"] { background:#46713f; }
+.port-swatch[data-port-type="List<String>"] { background:var(--workflow-list-content); }
 .port-contract strong { font-size:10px; }
 .port-contract small,.section-help { color:var(--muted); font-size:8px; line-height:1.45; }
 .port-contract code { font-size:8px; }

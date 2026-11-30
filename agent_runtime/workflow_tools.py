@@ -61,7 +61,7 @@ def build_tool(name: Any, description: Any, schema: Any, required: Any = None) -
 
 def parse_tool_contents(contents: Any) -> list[dict[str, Any]]:
     if not isinstance(contents, list):
-        raise ValueError("llm tools-in must be a list-content of Tool JSON strings")
+        raise ValueError("llm tools-in must be a List<String> of Tool JSON strings")
     tools = []
     names = set()
     for index, content in enumerate(contents):

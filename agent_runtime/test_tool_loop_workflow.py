@@ -46,7 +46,7 @@ class ToolLoopWorkflowTest(unittest.TestCase):
         process_support.ProcessWorkflowTest.setUp(self)
         self.execute = Mock(side_effect=[
             {"items": ["file-a"], "revision": 4},
-            {"file_id": "file-a", "content": "file contents"},
+            {"file_id": "file-a", "string": "file contents"},
         ])
         tools = patch.dict("sys.modules", {"tools.tool": SimpleNamespace(
             registered_tools=copy.deepcopy(TOOL_SCHEMAS),
@@ -99,8 +99,8 @@ class ToolLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(history[-3]["reasoning_content"], "Inspecting the workspace")
         self.assertEqual([message["role"] for message in history[-2:]], ["tool", "tool"])
         self.assertEqual([message["tool_call_id"] for message in history[-2:]], ["list-call", "read-call"])
-        self.assertEqual(json.loads(history[-2]["content"]), {"items": ["file-a"], "revision": 4})
-        self.assertEqual(json.loads(history[-1]["content"]), {"file_id": "file-a", "content": "file contents"})
+        self.assertEqual(json.loads(history[-2]["string"]), {"items": ["file-a"], "revision": 4})
+        self.assertEqual(json.loads(history[-1]["string"]), {"file_id": "file-a", "string": "file contents"})
         self.assertEqual(self.output.call_args_list[-1].args[0], "The file contains the requested information.")
         self.assertEqual(sum(event["node_id"] == "turn_gate" for event in final["node_trace"]), 3)
 
@@ -116,7 +116,7 @@ class ToolLoopWorkflowTest(unittest.TestCase):
                         "name": payload["tools"][0]["function"]["name"], "arguments": "{}",
                     },
                 })
-                message = {"content": None, "tool_calls": [copy.deepcopy(provider_call)]}
+                message = {"string": None, "tool_calls": [copy.deepcopy(provider_call)]}
             else:
                 self.assertEqual(payload["messages"][-2]["tool_calls"], [{
                     "id": "indexed-call", "type": "function", "function": {
@@ -124,7 +124,7 @@ class ToolLoopWorkflowTest(unittest.TestCase):
                     },
                 }])
                 self.assertEqual(payload["messages"][-1]["tool_call_id"], "indexed-call")
-                message = {"content": "Workspace inspected.", "tool_calls": []}
+                message = {"string": "Workspace inspected.", "tool_calls": []}
             response.json.return_value = {"choices": [{"message": message}]}
             return response
 
@@ -154,7 +154,7 @@ class ToolLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(final["status"], "completed", final.get("error"))
         self.assertEqual(model.call_count, 2)
         self.execute.assert_called_once()
-        observation = json.loads(model.call_args.args[0][-1]["content"])
+        observation = json.loads(model.call_args.args[0][-1]["string"])
         self.assertEqual(model.call_args.args[0][-1]["tool_call_id"], "read-call")
         self.assertEqual(observation["error"]["message"], "temporary tool failure")
 
@@ -184,8 +184,8 @@ class ToolLoopWorkflowTest(unittest.TestCase):
         self.execute.assert_not_called()
         history = model.call_args.args[0]
         self.assertEqual([item["tool_call_id"] for item in history[-2:]], ["human-call", "stale-call"])
-        self.assertEqual(json.loads(history[-2]["content"]), {"replies": ["src/settings.py"]})
-        self.assertIn("Skipped because ask_human changed the plan", history[-1]["content"])
+        self.assertEqual(json.loads(history[-2]["string"]), {"replies": ["src/settings.py"]})
+        self.assertIn("Skipped because ask_human changed the plan", history[-1]["string"])
 
     def test_repeated_questions_consume_new_batches_and_allow_tools_in_next_batch(self):
         with patch("llm.chat_with_model", side_effect=[
@@ -209,7 +209,7 @@ class ToolLoopWorkflowTest(unittest.TestCase):
             self.assertEqual(model.call_count, 2)
             first_observation = model.call_args.args[0][-1]
             self.assertEqual(first_observation["tool_call_id"], "question-1")
-            self.assertEqual(json.loads(first_observation["content"]), {
+            self.assertEqual(json.loads(first_observation["string"]), {
                 "replies": ["file-a", "Please include its configuration"],
             })
             self.execute.assert_not_called()
@@ -221,7 +221,7 @@ class ToolLoopWorkflowTest(unittest.TestCase):
         self.assertEqual(model.call_count, 4)
         history = model.call_args_list[2].args[0]
         self.assertEqual(history[-1]["tool_call_id"], "question-2")
-        self.assertEqual(json.loads(history[-1]["content"]), {"replies": ["Only configuration"]})
+        self.assertEqual(json.loads(history[-1]["string"]), {"replies": ["Only configuration"]})
         self.execute.assert_called_once_with(
             "invoke_tool", "workspace.get_file", {"file_id": "file-a"}, preserve_result=True,
         )

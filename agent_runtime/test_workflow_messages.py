@@ -84,29 +84,29 @@ class MessageConstructionTest(unittest.TestCase):
     def test_message_ports_validate_compile_and_keep_calls_list_typed(self):
         document = {
             "schema_version": "2.0",
-            "input_ports": [{"name": "content", "type": "content"}, {"name": "calls", "type": "list-content"}],
-            "output_ports": [{"name": "message", "type": "content"}],
+            "input_ports": [{"name": "content", "type": "String"}, {"name": "calls", "type": "List<String>"}],
+            "output_ports": [{"name": "message", "type": "String"}],
             "nodes": [
-                {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:content", "name": "content", "type": "content"}, {"id": "workflow:calls", "name": "calls", "type": "list-content"}]},
+                {"id": "input", "type": "input", "workflowPorts": [{"id": "workflow:content", "name": "content", "type": "String"}, {"id": "workflow:calls", "name": "calls", "type": "List<String>"}]},
                 {"id": "message", "type": "construct_message", "arguments": {"role": "assistant"}},
-                {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:message", "name": "message", "type": "content"}]},
+                {"id": "output", "type": "output", "workflowPorts": [{"id": "workflow:message", "name": "message", "type": "String"}]},
             ],
             "connections": [
                 {"fromId": "input", "fromPortId": "control-out", "toId": "message", "toPortId": "control-in", "type": "control"},
                 {"fromId": "message", "fromPortId": "control-out", "toId": "output", "toPortId": "control-in", "type": "control"},
-                {"fromId": "input", "fromPortId": "workflow:content", "toId": "message", "toPortId": "content-in", "type": "content"},
-                {"fromId": "input", "fromPortId": "workflow:calls", "toId": "message", "toPortId": "tool-calls-in", "type": "list-content"},
-                {"fromId": "message", "fromPortId": "content-out", "toId": "output", "toPortId": "workflow:message", "type": "content"},
+                {"fromId": "input", "fromPortId": "workflow:content", "toId": "message", "toPortId": "content-in", "type": "String"},
+                {"fromId": "input", "fromPortId": "workflow:calls", "toId": "message", "toPortId": "tool-calls-in", "type": "List<String>"},
+                {"fromId": "message", "fromPortId": "content-out", "toId": "output", "toPortId": "workflow:message", "type": "String"},
             ],
         }
         validate_workflow(document)
         graph = parse_workflow(document)
         self.assertIn("tool-calls-in", graph[1]["data_inputs"])
         nodes = {node["id"]: node for node in document["nodes"]}
-        nodes["input"]["workflowPorts"] = [{"id": "workflow:calls", "name": "calls", "type": "list-content"}]
+        nodes["input"]["workflowPorts"] = [{"id": "workflow:calls", "name": "calls", "type": "List<String>"}]
         call_edge = document["connections"][3]
         self.assertTrue(is_valid_connection(call_edge, nodes, document["input_ports"], document["output_ports"]))
-        self.assertFalse(is_valid_connection({**call_edge, "type": "content"}, nodes, document["input_ports"], document["output_ports"]))
+        self.assertFalse(is_valid_connection({**call_edge, "type": "String"}, nodes, document["input_ports"], document["output_ports"]))
         inputs, _ = data_ports_for_node(nodes["message"], [], [])
         self.assertTrue({"reasoning-in", "tool-calls-in", "tool-call-id-in"} <= inputs)
 

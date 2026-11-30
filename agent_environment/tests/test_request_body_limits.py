@@ -9,7 +9,7 @@ from starlette.responses import Response
 class RequestBodyLimitTest(unittest.IsolatedAsyncioTestCase):
     async def check_limit(self, method, path, size, expected_status, error_message=None):
         # Import the real entrypoint without connecting to MongoDB or Redis.
-        with patch("pymongo.MongoClient"), patch("redis.Redis.from_url"), patch("file_store.FileStore"):
+        with patch("pymongo.MongoClient"), patch("redis.Redis.from_url"), patch("checkpoint_store.CheckpointStore"):
             from main import request_body_guard
 
         request = Request({
@@ -30,9 +30,11 @@ class RequestBodyLimitTest(unittest.IsolatedAsyncioTestCase):
     async def test_workspace_file_requests_allow_up_to_128_mib(self):
         limit = 128 * 1024 * 1024
         for method, path in (
-            ("POST", "/api/files"),
-            ("PUT", "/api/files/example-file"),
-            ("POST", "/api/files/checkpoints"),
+            ("POST", "/api/checkpoints"),
+            ("POST", "/api/checkpoints/1/files"),
+            ("PUT", "/api/checkpoints/1/files/example-file"),
+            ("POST", "/api/workspaces/workspace-1/files"),
+            ("PUT", "/api/workspaces/workspace-1/files/example-file"),
         ):
             for size, expected_status in (
                 (1024 * 1024 + 1, 204),

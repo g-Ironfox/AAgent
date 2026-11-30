@@ -66,7 +66,7 @@ reply 是解析出的字段，child_result_json 是子流程返回的完整 JSON
 
 子流程控制线：Input → construct_content → Output。construct_content 将固定文本“你好，”、输入 name 和固定文本“！”拼接后，输出到 reply。
 
-目标文件名是工作区中的精确文件名，不填写本仓库的 docs/examples/ 路径。参数 JSON 的键必须对应子流程声明的输入接口。调用节点使用空 arguments，无需任何子 workflow metadata 声明。
+目标文件名是当前 workspace 中的精确文件名，不填写本仓库的 docs/examples/ 路径。参数 JSON 的键必须对应子流程声明的输入接口。调用节点使用空 arguments，无需任何子 workflow metadata 声明。
 
 父流程等待时保存 pending_call；子流程结束后写入结果并从调用节点的后继继续，不会重新执行调用节点。若不需要拆解返回对象，可以省略 deserialize_json，直接使用 result-json。
 

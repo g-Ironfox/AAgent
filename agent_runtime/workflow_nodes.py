@@ -263,7 +263,7 @@ def workflow_construct_tool(current_id: int, workflow_map: WorkflowMap) -> int:
                 except ValueError as error:
                     raise ValueError(f"construct_tool schema-in invalid JSON: node {node.get('id')}") from error
             if field == "required" and not isinstance(value, list):
-                raise ValueError("construct_tool required-in requires list-content")
+                raise ValueError("construct_tool required-in requires List<String>")
         else:
             value = node_argument(node, field, TOOL_DEFAULTS.get(field))
         values[field] = value
@@ -440,7 +440,12 @@ def workflow_construct_content(current_id: int, workflow_map: WorkflowMap) -> in
             continue
         has_value, value = read_workflow_input(node, item["port_id"])
         if has_value:
-            parts.append(value if isinstance(value, str) else str(value))
+            if not isinstance(value, str):
+                raise ValueError(
+                    f"construct_content input must be String: node {node.get('id')}, "
+                    f"port {item['port_id']}"
+                )
+            parts.append(value)
     propagate_workflow_output(workflow_map, node, "content-out", "".join(parts))
     return next_successor(node)
 
@@ -451,7 +456,7 @@ def workflow_number_to_content(current_id: int, workflow_map: WorkflowMap) -> in
     if not present:
         raise ValueError(f"number_to_content number-in is missing: node {node.get('id')}")
     if not is_number_value(value):
-        raise ValueError(f"number_to_content number-in must be a finite number: node {node.get('id')}")
+        raise ValueError(f"number_to_content number-in must be Int: node {node.get('id')}")
     propagate_workflow_output(workflow_map, node, "content-out", json.dumps(value, allow_nan=False))
     return next_successor(node)
 
@@ -468,7 +473,7 @@ def workflow_construct_map_content(current_id: int, workflow_map: WorkflowMap) -
                 )
             if not isinstance(value, str):
                 raise ValueError(
-                    f"construct_map_content value input must be content: node {node.get('id')}, port {item['port_id']}"
+                    f"construct_map_content value input must be String: node {node.get('id')}, port {item['port_id']}"
                 )
         else:
             value = item["value"]
@@ -487,31 +492,29 @@ def workflow_map_content_get(current_id: int, workflow_map: WorkflowMap) -> int:
         not isinstance(map_key, str) or not map_key or not isinstance(value, str)
         for map_key, value in mapping.items()
     ):
-        raise ValueError(f"map_content_get input must be map-content: node {node.get('id')}")
+        raise ValueError(f"map_content_get input must be Map<String>: node {node.get('id')}")
     if not has_key:
         raise ValueError(f"map_content_get key input is missing: node {node.get('id')}")
     if not isinstance(key, str):
-        raise ValueError(f"map_content_get key input must be content: node {node.get('id')}")
+        raise ValueError(f"map_content_get key input must be String: node {node.get('id')}")
     if key not in mapping:
         raise ValueError(f"map_content_get key is not mapped: node {node.get('id')}")
     propagate_workflow_output(workflow_map, node, "content-out", mapping[key])
     return next_successor(node)
 
 
-def _json_content(value: Any) -> str:
-    if isinstance(value, str):
-        return value
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
 def _deserialize_json_value(value: Any, value_type: str) -> Any:
-    if value_type == "number" and is_number_value(value):
+    if value_type == "Int" and is_number_value(value):
         return value
-    if value_type == "content":
-        return _json_content(value)
-    if value_type == "list-content" and isinstance(value, list):
-        return [_json_content(item) for item in value]
-    if value_type == "map-content" and _is_map_content(value):
+    if value_type == "String" and isinstance(value, str):
+        return value
+    if value_type == "List<String>" and isinstance(value, list) and all(
+        isinstance(item, str) for item in value
+    ):
+        return value
+    if value_type == "List<Int>" and isinstance(value, list) and all(is_number_value(item) for item in value):
+        return value
+    if value_type == "Map<String>" and _is_map_content(value):
         return dict(value)
     raise ValueError(f"value does not match declared type {value_type}")
 
@@ -522,7 +525,7 @@ def workflow_deserialize_json(current_id: int, workflow_map: WorkflowMap) -> int
     if not has_content:
         raise ValueError(f"deserialize_json input is missing: node {node.get('id')}")
     if not isinstance(content, str):
-        raise ValueError(f"deserialize_json input must be content: node {node.get('id')}")
+        raise ValueError(f"deserialize_json input must be String: node {node.get('id')}")
     try:
         document = json.loads(content)
     except json.JSONDecodeError as error:
@@ -548,6 +551,8 @@ def workflow_deserialize_json(current_id: int, workflow_map: WorkflowMap) -> int
 
 
 def workflow_construct_list(current_id: int, workflow_map: WorkflowMap) -> int:
+    from workflow_structs import validate_value
+
     node = workflow_map[current_id]
     values = []
     item_type = node_argument(node, "item_type")
@@ -556,6 +561,8 @@ def workflow_construct_list(current_id: int, workflow_map: WorkflowMap) -> int:
         port_id = f"{item_type}-in-{input_index}"
         has_value, value = read_workflow_input(node, port_id)
         if has_value:
+            if item_type == "Int":
+                validate_value(item_type, value, _struct_defs(node))
             values.append(value)
     propagate_workflow_output(workflow_map, node, "list-out", values)
     return next_successor(node)
@@ -580,8 +587,8 @@ def workflow_list_get(current_id: int, workflow_map: WorkflowMap) -> int:
         raise ValueError(f"list_get input must be a list: node {node.get('id')}")
     if not has_index:
         raise ValueError(f"list_get index input is missing: node {node.get('id')}")
-    if not is_number_value(index) or (isinstance(index, float) and not index.is_integer()):
-        raise ValueError(f"list_get index must be an integer: node {node.get('id')}")
+    if not is_number_value(index):
+        raise ValueError(f"list_get index must be Int: node {node.get('id')}")
     try:
         item = input_list[int(index)]
     except IndexError as exc:
@@ -627,8 +634,8 @@ def workflow_list_slice(current_id: int, workflow_map: WorkflowMap) -> int:
             raise ValueError(f"list_slice {name}_source must be 'fixed' or 'port': node {node.get('id')}")
         if not has_value:
             bounds.append(None)
-        elif not is_number_value(value) or (isinstance(value, float) and not value.is_integer()):
-            raise ValueError(f"list_slice {name} must be an integer: node {node.get('id')}")
+        elif not is_number_value(value):
+            raise ValueError(f"list_slice {name} must be Int: node {node.get('id')}")
         else:
             bounds.append(int(value))
     start, stop, step = bounds
@@ -650,6 +657,11 @@ def workflow_list_append(current_id: int, workflow_map: WorkflowMap) -> int:
         raise ValueError(f"list_append input must be a list: node {node.get('id')}")
     if not has_item:
         raise ValueError(f"list_append item input is missing: node {node.get('id')}")
+    if node_argument(node, "item_type") == "Int":
+        from workflow_structs import validate_value
+
+        validate_value("List<Int>", input_list, _struct_defs(node))
+        validate_value("Int", item, _struct_defs(node))
     output = [item, *input_list] if node_argument(node, "position") == "start" else [*input_list, item]
     propagate_workflow_output(workflow_map, node, "list-out", output)
     return next_successor(node)
@@ -664,6 +676,10 @@ def workflow_foreach(current_id: int, workflow_map: WorkflowMap) -> int:
             raise ValueError(f"foreach input is missing: node {node.get('id')}")
         if not isinstance(input_items, list):
             raise ValueError(f"foreach input must be a list: node {node.get('id')}")
+        if node_argument(node, "item_type") == "Int":
+            from workflow_structs import validate_value
+
+            validate_value("List<Int>", input_items, _struct_defs(node))
         items = list(input_items)
         node["_foreach_items"] = items
 
@@ -710,8 +726,8 @@ def _tool_arguments(node: dict[str, Any]) -> dict[str, Any]:
     for parameter in tool_parameter_names(node):
         has_value, value = read_workflow_input(node, parameter)
         if has_value:
-            if tool_parameter_type(node, parameter) == "number" and not is_number_value(value):
-                raise ValueError(f"tool parameter {parameter} must match number")
+            if tool_parameter_type(node, parameter) == "Int" and not is_number_value(value):
+                raise ValueError(f"tool parameter {parameter} must match Int")
             arguments[parameter] = value
     return arguments
 
@@ -766,12 +782,12 @@ def workflow_local_tool(current_id: int, workflow_map: WorkflowMap) -> int:
     for output in outputs:
         name = output["name"]
         value = values[name]
-        if output["type"] == "number" and not is_number_value(value):
-            raise ValueError(f"local tool output {name} must match number")
-        if output["type"] == "content":
+        if output["type"] == "Int" and not is_number_value(value):
+            raise ValueError(f"local tool output {name} must match Int")
+        if output["type"] == "String":
             value = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-        elif output["type"] == "map-content" and not _is_map_content(value):
-            raise ValueError(f"local tool output {name} must match map-content")
+        elif output["type"] == "Map<String>" and not _is_map_content(value):
+            raise ValueError(f"local tool output {name} must match Map<String>")
         propagate_workflow_output(workflow_map, node, name, value)
     return next_successor(node)
 
@@ -805,10 +821,10 @@ def workflow_remote_sync_tool(current_id: int, workflow_map: WorkflowMap) -> int
     result = _call_remote_node(node, "wait", "TOOL_CLIENT_DEFAULT_WAIT_MS", "10000")
     outputs = node_argument(node, "outputs", [])
     if len(outputs) == 1 and outputs[0]["name"] == "result":
-        if outputs[0]["type"] == "number" and not is_number_value(result):
-            raise ValueError("remote sync tool result must match number")
-        if outputs[0]["type"] == "map-content" and not _is_map_content(result):
-            raise ValueError("remote sync tool result must match map-content")
+        if outputs[0]["type"] == "Int" and not is_number_value(result):
+            raise ValueError("remote sync tool result must match Int")
+        if outputs[0]["type"] == "Map<String>" and not _is_map_content(result):
+            raise ValueError("remote sync tool result must match Map<String>")
         propagate_workflow_output(workflow_map, node, "result", result)
     elif isinstance(result, dict):
         missing = [output["name"] for output in outputs if output["name"] not in result]
@@ -816,10 +832,10 @@ def workflow_remote_sync_tool(current_id: int, workflow_map: WorkflowMap) -> int
             raise ValueError(f"remote sync tool result is missing outputs: {', '.join(missing)}")
         for output in outputs:
             value = result[output["name"]]
-            if output["type"] == "number" and not is_number_value(value):
-                raise ValueError(f"remote sync tool output {output['name']} must match number")
-            if output["type"] == "map-content" and not _is_map_content(value):
-                raise ValueError(f"remote sync tool output {output['name']} must match map-content")
+            if output["type"] == "Int" and not is_number_value(value):
+                raise ValueError(f"remote sync tool output {output['name']} must match Int")
+            if output["type"] == "Map<String>" and not _is_map_content(value):
+                raise ValueError(f"remote sync tool output {output['name']} must match Map<String>")
             propagate_workflow_output(workflow_map, node, output["name"], value)
     elif outputs:
         raise ValueError("remote sync tool result must be an object for named outputs")
@@ -943,38 +959,6 @@ def workflow_context_write(current_id: int, workflow_map: WorkflowMap) -> int:
     return next_successor(node)
 
 
-def workflow_session_create(current_id: int, workflow_map: WorkflowMap) -> int:
-    from workflow_session_repository import create_session
-
-    node = workflow_map[current_id]
-    value = _context_input(node, "initial-value", "Session Value 输入缺失")
-    session_id = create_session(node_argument(node, "value_type"), value)["id"]
-    propagate_workflow_output(workflow_map, node, "session-id", session_id)
-    return next_successor(node)
-
-
-def workflow_session_read(current_id: int, workflow_map: WorkflowMap) -> int:
-    from workflow_session_repository import read_session
-
-    node = workflow_map[current_id]
-    session_id = _context_input(node, "session-id", "Session ID 输入无效")
-    value = read_session(session_id, node_argument(node, "value_type"))
-    propagate_workflow_output(workflow_map, node, "value-out", value)
-    return next_successor(node)
-
-
-def workflow_session_write(current_id: int, workflow_map: WorkflowMap) -> int:
-    from workflow_session_repository import write_session
-
-    node = workflow_map[current_id]
-    session_id = _context_input(node, "session-id", "Session ID 输入无效")
-    value = _context_input(node, "value-in", "Session Value 输入缺失")
-    write_session(session_id, node_argument(node, "value_type"), value)
-    propagate_workflow_output(workflow_map, node, "session-id", session_id)
-    propagate_workflow_output(workflow_map, node, "value-out", value)
-    return next_successor(node)
-
-
 def workflow_spawn_and_wait_subprocess(current_id: int, workflow_map: WorkflowMap) -> int | WorkflowStep:
     process = current_workflow_process.get()
     if process is None:
@@ -1064,6 +1048,8 @@ def _prepare_subprocess_call(process: WorkflowProcess, parent_node: dict[str, An
         execution_timeout_ms=workflow_execution_timeout_ms(workflow_document),
         permissions=snapshot_process_permissions(workflow_permissions),
         _workspace_token=secrets.token_urlsafe(32),
+        workspace_id=process.workspace_id,
+        checkpoint_seq=process.checkpoint_seq,
         call_stack=next_call_stack,
         ancestor_invocation_ids=[*process.ancestor_invocation_ids, process.invocation_id],
         workflow=json.dumps(child_map, ensure_ascii=False, allow_nan=False),
@@ -1114,8 +1100,5 @@ nodes_map: dict[str, NodeHandler] = {
     "context_create": workflow_context_create,
     "context_read": workflow_context_read,
     "context_write": workflow_context_write,
-    "session_create": workflow_session_create,
-    "session_read": workflow_session_read,
-    "session_write": workflow_session_write,
     "spawn_and_wait_subprocess": workflow_spawn_and_wait_subprocess,
 }

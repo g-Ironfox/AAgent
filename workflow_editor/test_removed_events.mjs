@@ -4,19 +4,20 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadSnapshot, resetWorkflow, workflowSnapshot } from './static/workflow/domain/serialization.js';
+import { DATA_TYPES } from './static/workflow/domain/node-contract.js';
 
 function fixture() {
   return {
     schema_version: '2.0', name: 'typed-process', metadata: { structs: [], tools: [] },
-    input_ports: [{ name: 'origin', type: 'content' }],
-    output_ports: [{ name: 'result', type: 'content' }],
+    input_ports: [{ name: 'origin', type: 'String' }],
+    output_ports: [{ name: 'result', type: 'String' }],
     nodes: [
-      { id: 'input', type: 'input', workflowPorts: [{ id: 'workflow:origin', name: 'origin', type: 'content' }] },
-      { id: 'output', type: 'output', workflowPorts: [{ id: 'workflow:result', name: 'result', type: 'content' }] },
+      { id: 'input', type: 'input', workflowPorts: [{ id: 'workflow:origin', name: 'origin', type: 'String' }] },
+      { id: 'output', type: 'output', workflowPorts: [{ id: 'workflow:result', name: 'result', type: 'String' }] },
     ],
     connections: [
       { id: 'control', fromId: 'input', fromPortId: 'control-out', toId: 'output', toPortId: 'control-in', type: 'control' },
-      { id: 'value', fromId: 'input', fromPortId: 'workflow:origin', toId: 'output', toPortId: 'workflow:result', type: 'content' },
+      { id: 'value', fromId: 'input', fromPortId: 'workflow:origin', toId: 'output', toPortId: 'workflow:result', type: 'String' },
     ],
   };
 }
@@ -40,9 +41,6 @@ for (const type of ['event', 'list-event']) {
   doc.connections[1].type = type;
   obsolete.push([type + ' connection', doc]);
   doc = fixture();
-  doc.subprocess_workflow_files = [{ name: 'child', input_ports: [{ name: 'value', type }], output_ports: [] }];
-  obsolete.push([type + ' child declaration', doc]);
-  doc = fixture();
   doc.remote_tools = [{ name: 'remote', input_ports: [], output_ports: [{ name: 'value', type }] }];
   obsolete.push([type + ' legacy Tool declaration', doc]);
   doc = fixture();
@@ -61,7 +59,7 @@ for (const type of ['construct_list', 'list_append', 'foreach']) {
 }
 obsolete.push(['while_pop event list', withNode('while_pop', { value_type: 'list-event' })]);
 
-test('new workflows have no implicit event input and accept an ordinary content origin', () => {
+test('new workflows have no implicit event input and accept an ordinary string origin', () => {
   assert.equal(resetWorkflow(), true);
   assert.deepEqual(workflowSnapshot().input_ports, []);
   assert.equal(loadSnapshot(fixture()), true);
@@ -81,7 +79,7 @@ test('editor rejects removed event nodes and types without modifying the current
   } finally { console.warn = warn; }
 });
 
-test('runtime rejects obsolete workflows and keeps content interfaces valid', () => {
+test('runtime rejects obsolete workflows and keeps string interfaces valid', () => {
   const script = [
     'import json,sys',
     'from workflow_validator import validate_workflow, WorkflowValidationError',
@@ -101,5 +99,19 @@ test('runtime rejects obsolete workflows and keeps content interfaces valid', ()
 
 test('published Workflow 2.0 schema matches the runtime schema', () => {
   const schemas = ['docs/protocol', 'agent_runtime'].map((dir) => JSON.parse(readFileSync(new URL('../' + dir + '/workflow_2_0.schema.json', import.meta.url), 'utf8')));
+  assert.deepEqual(schemas[0], schemas[1]);
+});
+
+test('editor built-in data types match runtime and published schemas', () => {
+  const runtime = readFileSync(new URL('../agent_runtime/workflow_contract.py', import.meta.url), 'utf8');
+  const match = runtime.match(/DATA_CONNECTION_TYPES\s*=\s*\{([^}]*)\}/);
+  assert.ok(match, 'runtime DATA_CONNECTION_TYPES declaration exists');
+  const runtimeTypes = [...match[1].matchAll(/['"]([^'"]+)['"]/g)].map((item) => item[1]).sort();
+  const schemas = ['docs/protocol', 'agent_runtime'].map((dir) => JSON.parse(readFileSync(new URL('../' + dir + '/workflow_2_0.schema.json', import.meta.url), 'utf8')));
+  const schemaTypePattern = schemas[0].$defs.port.properties.type.pattern;
+  assert.ok(schemaTypePattern.startsWith('^(') && schemaTypePattern.endsWith(')$'));
+  const schemaTypes = schemaTypePattern.slice(2, -2).split('|').filter((type) => !type.includes(':')).sort();
+  assert.deepEqual([...DATA_TYPES].sort(), runtimeTypes);
+  assert.deepEqual([...DATA_TYPES].sort(), schemaTypes);
   assert.deepEqual(schemas[0], schemas[1]);
 });

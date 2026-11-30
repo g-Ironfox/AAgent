@@ -9,8 +9,8 @@ import { setRuntimeStyles } from './static/workflow/domain/runtime-styles.js';
 function fixture() {
   return {
     schema_version: '2.0', name: 'map_ports',
-    input_ports: [{ name: 'text', type: 'content' }],
-    output_ports: [{ name: 'result', type: 'map-content' }],
+    input_ports: [{ name: 'text', type: 'String' }],
+    output_ports: [{ name: 'result', type: 'Map<String>' }],
     nodes: [
       { id: 'input', type: 'input' },
       { id: 'map', type: 'construct_map_content', dataInputPorts: ['value-7'], arguments: { mappings: [
@@ -20,8 +20,8 @@ function fixture() {
       { id: 'output', type: 'output' },
     ],
     connections: [
-      { id: 'data-in', fromId: 'input', fromPortId: 'workflow:text', toId: 'map', toPortId: 'value-7', type: 'content' },
-      { id: 'data-out', fromId: 'map', fromPortId: 'map-out', toId: 'output', toPortId: 'workflow:result', type: 'map-content' },
+      { id: 'data-in', fromId: 'input', fromPortId: 'workflow:text', toId: 'map', toPortId: 'value-7', type: 'String' },
+      { id: 'data-out', fromId: 'map', fromPortId: 'map-out', toId: 'output', toPortId: 'workflow:result', type: 'Map<String>' },
     ],
   };
 }
@@ -63,7 +63,7 @@ test('dynamic and fixed values survive save and reload', () => {
   assert.equal(loadSnapshot(saved), true);
   assert.deepEqual(workflowSnapshot(), saved);
   assert.equal(state.connections.length, 2);
-  assert.equal(portsForNode(state.nodes[1]).find((port) => port.id === 'value-7').type, 'content');
+  assert.equal(portsForNode(state.nodes[1]).find((port) => port.id === 'value-7').type, 'String');
 });
 
 test('valid imported connections without IDs receive unique IDs and survive save and reload', () => {
@@ -91,18 +91,18 @@ test('valid imported connections without IDs receive unique IDs and survive save
   }
 });
 
-test('generating missing IDs does not retain connections with invalid endpoints or types', () => {
+test('invalid endpoints are dropped and legacy scalar type IDs are rejected', () => {
   const document = fixture();
   const connection = { ...document.connections[0] };
   delete connection.id;
   document.connections.push(
     { ...connection, toId: 'missing-node' },
     { ...connection, toPortId: 'missing-port' },
-    { ...connection, type: 'message' },
     null,
   );
   assert.equal(loadSnapshot(document), true);
   assert.deepEqual(state.connections, document.connections.slice(0, 2));
+  assert.equal(loadSnapshot({ ...fixture(), connections: [...fixture().connections, { ...connection, type: 'string' }] }), false);
 });
 
 test('imported connections keep unique IDs and repair duplicate IDs', () => {
@@ -153,7 +153,7 @@ test('switching value source creates and removes only its input port', () => {
     source.value = 'port';
     source.handlers.change();
     assert.deepEqual(node.dataInputPorts, ['map-value-in-0', 'value-7']);
-    state.connections.push({ id: 'new-data', fromId: 'input', fromPortId: 'workflow:text', toId: 'map', toPortId: 'map-value-in-0', type: 'content' });
+    state.connections.push({ id: 'new-data', fromId: 'input', fromPortId: 'workflow:text', toId: 'map', toPortId: 'map-value-in-0', type: 'String' });
     rows = harness.bind(node);
     const fixedSource = rows[0].querySelector('select');
     fixedSource.value = 'fixed';
@@ -213,7 +213,7 @@ test('workflow validation rejects duplicate branch names', () => {
 test('workflow-local Struct declarations survive load and expose colored typed ports', () => {
   const workflow = {
     schema_version: '2.0', name: 'struct_ports',
-    metadata: { structs: [{ id: 'profile', name: 'Profile', color: '#3A7D68', fields: [{ name: 'display_name', type: 'content', required: true }] }] },
+    metadata: { structs: [{ id: 'profile', name: 'Profile', color: '#3A7D68', fields: [{ name: 'display_name', type: 'String', required: true }] }] },
     input_ports: [], output_ports: [],
     nodes: [
       { id: 'input', type: 'input' },
@@ -274,7 +274,7 @@ test('Context value ports follow Struct and list colors with legacy fallback', (
           assert.equal(port.type, valueType);
           assert.equal(port.color, valueType.startsWith('list-') ? (listColor || definition.color) : definition.color, `${nodeId}.${portId}`);
         }
-        assert.ok(ports.filter((port) => port.type === 'content' || port.type === 'control').every((port) => !port.color));
+        assert.ok(ports.filter((port) => port.type === 'String' || port.type === 'control').every((port) => !port.color));
       }
     }
   }
@@ -302,8 +302,8 @@ test('all five Struct node types can be created and round-trip before any type i
 
 test('Struct declarations do not implicitly bind newly created Struct nodes', () => {
   const structs = [{ id: 'profile', name: 'Profile', color: '#3A7D68', fields: [
-    { name: 'name', type: 'content', required: true },
-    { name: 'nickname', type: 'content', required: false },
+    { name: 'name', type: 'String', required: true },
+    { name: 'nickname', type: 'String', required: false },
   ] }];
   assert.equal(loadSnapshot({
     schema_version: '2.0', name: 'independent_struct_metadata', metadata: { structs },
@@ -323,8 +323,8 @@ test('Struct declarations do not implicitly bind newly created Struct nodes', ()
 
 test('Struct nodes bind a declared type from the Inspector and build their data ports', () => {
   const structs = [{ id: 'profile', name: 'Profile', color: '#3A7D68', fields: [
-    { name: 'name', type: 'content', required: true },
-    { name: 'nickname', type: 'content', required: false },
+    { name: 'name', type: 'String', required: true },
+    { name: 'nickname', type: 'String', required: false },
   ] }];
   assert.equal(loadSnapshot({
     schema_version: '2.0', name: 'inspector_struct_binding', metadata: { structs },

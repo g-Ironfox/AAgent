@@ -28,7 +28,8 @@ def main():
     except (RuntimeError, ValueError) as error:
         parser.exit(1, f"Installation stopped: {error}\nAny created files were retained. Resolve the problem and use a new prefix.\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    print("ALFWorld workflow_file_id: " + result["files"]["bootstrap"]["file_id"] + "; workflow_inputs: {}")
+    print("ALFWorld checkpoint_seq: " + str(result["baseline_checkpoint"])
+          + "; workflow_file_id: " + result["files"]["bootstrap"]["file_id"] + "; workflow_inputs: {}")
 
 
 if __name__ == "__main__":

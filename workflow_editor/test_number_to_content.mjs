@@ -8,8 +8,8 @@ import { isValidConnection } from './static/workflow/domain/connection-rules.js'
 import { loadSnapshot, state, workflowSnapshot } from './static/workflow/domain/serialization.js';
 
 function fixture() {
-  const input = [{ name: 'value', type: 'number' }];
-  const output = [{ name: 'text', type: 'content' }];
+  const input = [{ name: 'value', type: 'Int' }];
+  const output = [{ name: 'text', type: 'String' }];
   return {
     schema_version: '2.0', name: 'number_to_content',
     input_ports: input, output_ports: output,
@@ -21,9 +21,9 @@ function fixture() {
     ],
     connections: [
       { id: 'in-control', fromId: 'input', fromPortId: 'control-out', toId: 'convert', toPortId: 'control-in', type: 'control' },
-      { id: 'in-data', fromId: 'input', fromPortId: 'workflow:value', toId: 'convert', toPortId: 'number-in', type: 'number' },
+      { id: 'in-data', fromId: 'input', fromPortId: 'workflow:value', toId: 'convert', toPortId: 'number-in', type: 'Int' },
       { id: 'out-control', fromId: 'convert', fromPortId: 'control-out', toId: 'output', toPortId: 'control-in', type: 'control' },
-      { id: 'out-data', fromId: 'convert', fromPortId: 'content-out', toId: 'output', toPortId: 'workflow:text', type: 'content' },
+      { id: 'out-data', fromId: 'convert', fromPortId: 'content-out', toId: 'output', toPortId: 'workflow:text', type: 'String' },
     ],
   };
 }
@@ -34,9 +34,9 @@ test('number_to_content is created with fixed number and content ports', () => {
   assert.match(node.name, /数字转文本/);
   assert.deepEqual(portsForNode(node).map(({ id, type, direction, multiple }) => ({ id, type, direction, multiple })), [
     { id: 'control-in', type: 'control', direction: 'input', multiple: false },
-    { id: 'number-in', type: 'number', direction: 'input', multiple: false },
+    { id: 'number-in', type: 'Int', direction: 'input', multiple: false },
     { id: 'control-out', type: 'control', direction: 'output', multiple: false },
-    { id: 'content-out', type: 'content', direction: 'output', multiple: true },
+    { id: 'content-out', type: 'String', direction: 'output', multiple: true },
   ]);
 });
 
@@ -59,10 +59,10 @@ test('conversion connections and empty arguments survive save/reload and backend
 test('conversion rejects incompatible connection types and configuration', () => {
   const workflow = fixture();
   for (const index of [1, 3]) {
-    const edge = { ...workflow.connections[index], type: index === 1 ? 'content' : 'number' };
+    const edge = { ...workflow.connections[index], type: index === 1 ? 'String' : 'Int' };
     assert.equal(isValidConnection(edge, workflow.nodes), false);
   }
-  workflow.nodes[1].arguments = { value_type: 'number' };
+  workflow.nodes[1].arguments = { value_type: 'Int' };
   assert.equal(loadSnapshot(workflow), false);
 });
 

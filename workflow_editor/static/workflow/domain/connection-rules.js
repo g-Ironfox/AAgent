@@ -1,4 +1,4 @@
-import { createWorkflowId, portsForNode } from './node-contract.js';
+import { createWorkflowId, DATA_TYPES, portsForNode } from './node-contract.js';
 
 function endpointPort(node, portId, direction, type) {
   return portsForNode(node).find((port) => (
@@ -10,7 +10,7 @@ function endpointPort(node, portId, direction, type) {
 
 export function isValidConnection(connection, nodes) {
   if (!connection || typeof connection.id !== 'string' || !connection.id.trim()) return false;
-  if (!['control', 'content', 'number', 'map-content', 'list-content'].includes(connection.type)
+  if (!(connection.type === 'control' || DATA_TYPES.has(connection.type))
     && !/^(struct|list-struct):[A-Za-z_][A-Za-z0-9_]*$/.test(connection.type || '')) return false;
   const source = nodes.find((node) => node.id === connection.fromId);
   const target = nodes.find((node) => node.id === connection.toId);
